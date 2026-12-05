@@ -57,11 +57,11 @@ jobs:
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "Tespit edilen Gradle sürümü: $GRADLE_VERSION"
 
-      - name: JDK 17 kur
+      - name: JDK 21 kur
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Android SDK lisanslarını onayla
         run: |
@@ -145,7 +145,18 @@ jobs:
 
       - name: Birim testlerini çalıştır
         working-directory: ${{ steps.diag.outputs.project_dir }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --info --console=plain
+
+      - name: Test raporlarını yükle (Başarısız olsa bile)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: YADDA-test-reports-${{ github.run_number }}
+          path: |
+            ${{ steps.diag.outputs.project_dir }}/app/build/reports/tests/testDebugUnitTest/
+            ${{ steps.diag.outputs.project_dir }}/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Debug APK oluştur ve doğrula
         if: steps.signing.outputs.has_release_signing != 'true'
