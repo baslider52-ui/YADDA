@@ -1,0 +1,312 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCurrency(c) {
+      return c in ['TRY', 'USD', 'EUR'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 500)) &&
+             isValidCurrency(data.currency) &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 60 &&
+             data.notificationsEnabled is bool &&
+             data.warrantyAlertsEnabled is bool &&
+             data.subscriptionAlertsEnabled is bool &&
+             data.expiryAlertsEnabled is bool &&
+             data.notificationHour is int && data.notificationHour >= 0 && data.notificationHour <= 23 &&
+             data.notificationMinute is int && data.notificationMinute >= 0 && data.notificationMinute <= 59 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWarranty(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+             data.brand is string && data.brand.size() <= 80 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.purchaseDateMillis is int && data.purchaseDateMillis > 0 &&
+             data.warrantyMonths is int && data.warrantyMonths >= 1 && data.warrantyMonths <= 240 &&
+             data.warrantyEndDateMillis is int && data.warrantyEndDateMillis > 0 &&
+             data.price is number && data.price >= 0 &&
+             isValidCurrency(data.currency) &&
+             data.storeName is string && data.storeName.size() <= 100 &&
+             data.serialNumber is string && data.serialNumber.size() <= 100 &&
+             data.invoiceUri is string && data.invoiceUri.size() <= 1000 &&
+             data.productImageUri is string && data.productImageUri.size() <= 1000 &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.historyEntries is list && data.historyEntries.size() <= 30 &&
+             (data.historyEntries.size() == 0 || data.historyEntries[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubscription(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.provider is string && data.provider.size() <= 100 &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+             data.amount is number && data.amount >= 0 &&
+             isValidCurrency(data.currency) &&
+             data.frequency in ['WEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMI_ANNUAL', 'YEARLY', 'CUSTOM'] &&
+             data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 3650 &&
+             data.lastPaymentDateMillis is int && data.lastPaymentDateMillis >= 0 &&
+             data.nextPaymentDateMillis is int && data.nextPaymentDateMillis > 0 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.status in ['ACTIVE', 'CANCELLED'] &&
+             data.paymentHistory is list && data.paymentHistory.size() <= 60 &&
+             (data.paymentHistory.size() == 0 || data.paymentHistory[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExpiryProduct(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.imageUri is string && data.imageUri.size() <= 1000 &&
+             data.expiryDateMillis is int && data.expiryDateMillis > 0 &&
+             data.productionDateMillis is int && data.productionDateMillis >= 0 &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 10000 &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.barcode is string && data.barcode.size() <= 80 &&
+             data.status in ['ACTIVE', 'CONSUMED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.category in ['WARRANTY', 'SUBSCRIPTION', 'EXPIRY', 'APP_UPDATE'] &&
+             data.relatedItemId is string && data.relatedItemId.size() <= 128 &&
+             data.dedupeKey is string && data.dedupeKey.size() >= 1 && data.dedupeKey.size() <= 160 &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'currency', 'themeMode', 'timezone',
+                         'notificationsEnabled', 'warrantyAlertsEnabled', 'subscriptionAlertsEnabled',
+                         'expiryAlertsEnabled', 'notificationHour', 'notificationMinute',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'photoUrl', 'fcmToken',
+                         'currency', 'themeMode', 'timezone',
+                         'notificationsEnabled', 'warrantyAlertsEnabled', 'subscriptionAlertsEnabled',
+                         'expiryAlertsEnabled', 'notificationHour', 'notificationMinute',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'email', 'photoUrl', 'currency', 'themeMode', 'timezone',
+                           'notificationsEnabled', 'warrantyAlertsEnabled', 'subscriptionAlertsEnabled',
+                           'expiryAlertsEnabled', 'notificationHour', 'notificationMinute', 'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fcmToken', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /warranties/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'productName', 'brand', 'category', 'purchaseDateMillis',
+                           'warrantyMonths', 'warrantyEndDateMillis', 'price', 'currency',
+                           'storeName', 'serialNumber', 'invoiceUri', 'productImageUri',
+                           'notes', 'historyEntries', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'productName', 'brand', 'category', 'purchaseDateMillis',
+                           'warrantyMonths', 'warrantyEndDateMillis', 'price', 'currency',
+                           'storeName', 'serialNumber', 'invoiceUri', 'productImageUri',
+                           'notes', 'historyEntries', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWarranty(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidWarranty(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'productName', 'brand', 'category', 'purchaseDateMillis',
+                           'warrantyMonths', 'warrantyEndDateMillis', 'price', 'currency',
+                           'storeName', 'serialNumber', 'invoiceUri', 'productImageUri',
+                           'notes', 'historyEntries', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /subscriptions/{subscriptionId} {
+        allow get: if isOwner(userId) && isValidId(subscriptionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(subscriptionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'provider', 'iconKey', 'amount', 'currency',
+                           'frequency', 'customIntervalDays', 'lastPaymentDateMillis',
+                           'nextPaymentDateMillis', 'category', 'notes', 'status',
+                           'paymentHistory', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'provider', 'iconKey', 'amount', 'currency',
+                           'frequency', 'customIntervalDays', 'lastPaymentDateMillis',
+                           'nextPaymentDateMillis', 'category', 'notes', 'status',
+                           'paymentHistory', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSubscription(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(subscriptionId) &&
+                         isValidSubscription(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'lastPaymentDateMillis', 'nextPaymentDateMillis', 'paymentHistory', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'paymentHistory', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'provider', 'iconKey', 'amount', 'currency', 'frequency',
+                             'customIntervalDays', 'lastPaymentDateMillis', 'nextPaymentDateMillis',
+                             'category', 'notes', 'status', 'paymentHistory', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(subscriptionId);
+      }
+
+      match /products/{productId} {
+        allow get: if isOwner(userId) && isValidId(productId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(productId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'category', 'imageUri', 'expiryDateMillis',
+                           'productionDateMillis', 'quantity', 'notes', 'barcode',
+                           'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'category', 'imageUri', 'expiryDateMillis',
+                           'productionDateMillis', 'quantity', 'notes', 'barcode',
+                           'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidExpiryProduct(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(productId) &&
+                         isValidExpiryProduct(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quantity', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'category', 'imageUri', 'expiryDateMillis',
+                             'productionDateMillis', 'quantity', 'notes', 'barcode',
+                             'status', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(productId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(notificationId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'message', 'category', 'relatedItemId',
+                           'dedupeKey', 'read', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'message', 'category', 'relatedItemId',
+                           'dedupeKey', 'read', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNotification(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(notificationId) &&
+                         isValidNotification(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(notificationId);
+      }
+    }
+  }
+}

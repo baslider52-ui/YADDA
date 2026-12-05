@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, preferences, and notification configuration",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "fcmToken": { "type": "string" },
+        "currency": { "type": "string", "enum": ["TRY", "USD", "EUR"] },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "timezone": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "warrantyAlertsEnabled": { "type": "boolean" },
+        "subscriptionAlertsEnabled": { "type": "boolean" },
+        "expiryAlertsEnabled": { "type": "boolean" },
+        "notificationHour": { "type": "integer" },
+        "notificationMinute": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "displayName", "currency", "themeMode", "timezone",
+        "notificationsEnabled", "warrantyAlertsEnabled", "subscriptionAlertsEnabled",
+        "expiryAlertsEnabled", "notificationHour", "notificationMinute",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WarrantyItem": {
+      "title": "WarrantyItem",
+      "description": "Purchased product warranty record with invoice/photo URIs and automatic expiration",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productName": { "type": "string" },
+        "brand": { "type": "string" },
+        "category": { "type": "string" },
+        "purchaseDateMillis": { "type": "integer" },
+        "warrantyMonths": { "type": "integer" },
+        "warrantyEndDateMillis": { "type": "integer" },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "enum": ["TRY", "USD", "EUR"] },
+        "storeName": { "type": "string" },
+        "serialNumber": { "type": "string" },
+        "invoiceUri": { "type": "string" },
+        "productImageUri": { "type": "string" },
+        "notes": { "type": "string" },
+        "historyEntries": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "productName", "brand", "category", "purchaseDateMillis",
+        "warrantyMonths", "warrantyEndDateMillis", "price", "currency",
+        "storeName", "serialNumber", "invoiceUri", "productImageUri",
+        "notes", "historyEntries", "createdAt", "updatedAt"
+      ]
+    },
+    "SubscriptionItem": {
+      "title": "SubscriptionItem",
+      "description": "Recurring subscription with manual payment confirmation and frequency normalization",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "provider": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["TRY", "USD", "EUR"] },
+        "frequency": { "type": "string", "enum": ["WEEKLY", "MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "YEARLY", "CUSTOM"] },
+        "customIntervalDays": { "type": "integer" },
+        "lastPaymentDateMillis": { "type": "integer" },
+        "nextPaymentDateMillis": { "type": "integer" },
+        "category": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CANCELLED"] },
+        "paymentHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "name", "provider", "iconKey", "amount", "currency",
+        "frequency", "customIntervalDays", "lastPaymentDateMillis",
+        "nextPaymentDateMillis", "category", "notes", "status",
+        "paymentHistory", "createdAt", "updatedAt"
+      ]
+    },
+    "ExpiryProduct": {
+      "title": "ExpiryProduct",
+      "description": "Household product tracked for expiration date and quantity",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "imageUri": { "type": "string" },
+        "expiryDateMillis": { "type": "integer" },
+        "productionDateMillis": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "notes": { "type": "string" },
+        "barcode": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CONSUMED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "name", "category", "imageUri", "expiryDateMillis",
+        "productionDateMillis", "quantity", "notes", "barcode",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "AppNotificationItem": {
+      "title": "AppNotificationItem",
+      "description": "User-scoped notification log entry for alerts and updates",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["WARRANTY", "SUBSCRIPTION", "EXPIRY", "APP_UPDATE"] },
+        "relatedItemId": { "type": "string" },
+        "dedupeKey": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "title", "message", "category", "relatedItemId",
+        "dedupeKey", "read", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and settings document isolated per authenticated user"
+    },
+    "/users/{userId}/warranties/{itemId}": {
+      "schema": { "$ref": "#/entities/WarrantyItem" },
+      "description": "User-owned product warranty documents"
+    },
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/SubscriptionItem" },
+      "description": "User-owned recurring subscription documents"
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/ExpiryProduct" },
+      "description": "User-owned household expiry-tracked products"
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotificationItem" },
+      "description": "User-owned notification feed documents"
+    }
+  }
+}

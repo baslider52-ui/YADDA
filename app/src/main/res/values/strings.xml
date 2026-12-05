@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">YADDA</string>
+    <string name="app_tagline">Kişisel Yaşam Yönetim Merkezi</string>
+    <!-- Sabit GitHub Releases güncelleme deposu -->
+    <string name="github_repo" translatable="false">baslider52-ui/YADDA</string>
+
+    <string name="nav_home">Ana Sayfa</string>
+    <string name="nav_warranties">Garanti</string>
+    <string name="nav_subscriptions">Abonelikler</string>
+    <string name="nav_products">Ürünler</string>
+    <string name="nav_profile">Profil</string>
+
+    <string name="auth_google_sign_in">Google ile Giriş Yap</string>
+    <string name="auth_welcome_title">Hayatınızı Tek Merkezden Yönetin</string>
+    <string name="auth_welcome_subtitle">Garantiler, abonelikler ve son kullanma tarihleri artık tek bir güvenli platformda.</string>
+
+    <string name="channel_warranty_name">Garanti Hatırlatıcıları</string>
+    <string name="channel_subscription_name">Abonelik Ödemeleri</string>
+    <string name="channel_expiry_name">Son Kullanma Uyarıları</string>
+    <string name="channel_updates_name">Uygulama Güncellemeleri</string>
+</resources>

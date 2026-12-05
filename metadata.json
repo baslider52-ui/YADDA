@@ -1,0 +1,6 @@
+{
+  "name": "YADDA",
+  "description": "Garanti Takipçisi, Abonelik Dedektifi ve Son Kullanma Tarihi Takipçisi",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
