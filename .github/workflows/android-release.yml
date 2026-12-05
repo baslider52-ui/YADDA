@@ -22,37 +22,89 @@ jobs:
 
     steps:
       - name: Depoyu indir
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Tanılama ve proje kök dizinini bul
+        id: diag
+        run: |
+          echo "=== Çalışma Dizini ve Dosya Yapısı ==="
+          pwd
+          ls -la
+          echo "=== gradlew Dosyaları ==="
+          find . -maxdepth 5 -type f -name "gradlew*" -print
+          echo "=== gradle-wrapper Dosyaları ==="
+          find . -maxdepth 5 -type f -name "gradle-wrapper*" -print
+          echo "=== settings.gradle Dosyaları ==="
+          find . -maxdepth 5 -type f -name "settings.gradle*" -print
+
+          SETTINGS_FILE="$(find . -maxdepth 5 -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) | head -n 1)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "HATA: settings.gradle.kts veya settings.gradle dosyası bulunamadı."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Tespit edilen Android proje dizini: $PROJECT_DIR"
+
+          PROPS_FILE="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          GRADLE_VERSION="9.3.1"
+          if [ -f "$PROPS_FILE" ]; then
+            PARSED_VER="$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-.*/\1/p' "$PROPS_FILE" | head -n 1)"
+            if [ -n "$PARSED_VER" ]; then
+              GRADLE_VERSION="$PARSED_VER"
+            fi
+          fi
+          echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Tespit edilen Gradle sürümü: $GRADLE_VERSION"
 
       - name: JDK 17 kur
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Android SDK lisanslarını onayla
         run: |
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           fi
 
       - name: Gradle kur ve önbellekle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ steps.diag.outputs.gradle_version }}
+
+      - name: Gradle Wrapper kontrolü, kurulumu ve izin düzenlemesi
+        working-directory: ${{ steps.diag.outputs.project_dir }}
+        run: |
+          if [ ! -f ./gradlew ] || [ ! -f ./gradlew.bat ] || [ ! -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "Gradle Wrapper dosyalarından biri veya birkaçı eksik; Gradle ${{ steps.diag.outputs.gradle_version }} ile wrapper oluşturuluyor..."
+            gradle wrapper --gradle-version "${{ steps.diag.outputs.gradle_version }}" --no-daemon
+          fi
+          test -f ./gradlew
+          test -f ./gradle/wrapper/gradle-wrapper.properties
+          test -f ./gradle/wrapper/gradle-wrapper.jar
+          chmod +x ./gradlew
+          ls -la ./gradlew ./gradlew.bat ./gradle/wrapper/
+          ./gradlew --version --no-daemon
 
       - name: google-services.json hazırla
+        working-directory: ${{ steps.diag.outputs.project_dir }}
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "google-services.json GitHub Secrets üzerinden yüklendi."
+            echo "app/google-services.json GitHub Secrets üzerinden güvenli şekilde oluşturuldu."
           elif [ -f app/google-services.json ]; then
-            echo "Depodaki app/google-services.json kullanılıyor."
+            echo "Depodaki mevcut app/google-services.json kullanılıyor."
           else
-            echo "Uyarı: google-services.json bulunamadı; passthrough modu kullanılacak."
+            echo "HATA: GOOGLE_SERVICES_JSON secret tanımlı değil ve app/google-services.json bulunamadı."
+            exit 1
           fi
 
       - name: Debug keystore hazırla
+        working-directory: ${{ steps.diag.outputs.project_dir }}
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -63,7 +115,7 @@ jobs:
                 -storepass android -alias androiddebugkey -keypass android \
                 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
-              echo "Yedek debug.keystore oluşturuldu."
+              echo "Debug keystore oluşturuldu."
             fi
           fi
 
@@ -73,44 +125,64 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GITHUB_REF_NAME_VAL: ${{ github.ref }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/yadda-upload-key.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ runner.temp }}/yadda-upload-key.jks"
+            test -s "${{ runner.temp }}/yadda-upload-key.jks"
+            keytool -list -keystore "${{ runner.temp }}/yadda-upload-key.jks" \
+              -storepass "$STORE_PASSWORD" -alias upload >/dev/null
             echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
-            echo "Release keystore hazır, imzalı Release APK de derlenecek."
+            echo "Release keystore (alias: upload) doğrulandı."
           else
+            if [[ "$GITHUB_REF_NAME_VAL" == refs/tags/v* ]]; then
+              echo "HATA: Sürüm etiketi yayınlamak için ANDROID_KEYSTORE_BASE64, STORE_PASSWORD ve KEY_PASSWORD secretları gereklidir."
+              exit 1
+            fi
             echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
-            echo "Release keystore secretları eksik; doğrudan kurulabilir Debug APK oluşturulacak."
+            echo "Release signing secretları tanımlı değil; dal gönderimi için Debug APK oluşturulacak."
           fi
 
-      - name: gradlew çalıştırma izni ver
-        run: chmod +x gradlew
-
       - name: Birim testlerini çalıştır
+        working-directory: ${{ steps.diag.outputs.project_dir }}
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Debug APK oluştur
+      - name: Debug APK oluştur ve doğrula
+        if: steps.signing.outputs.has_release_signing != 'true'
+        working-directory: ${{ steps.diag.outputs.project_dir }}
         run: |
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          mkdir -p dist dist-release
-          cp app/build/outputs/apk/debug/app-debug.apk dist/YADDA-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist-release/YADDA-debug.apk
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
+          mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
+          cp "$APK_PATH" "${{ github.workspace }}/dist/YADDA-debug.apk"
+          cp "$APK_PATH" "${{ github.workspace }}/dist-release/YADDA-debug.apk"
+          ls -lh "${{ github.workspace }}/dist/YADDA-debug.apk"
 
-      - name: İmzalı Release APK oluştur (Secretlar tanımlıysa)
+      - name: İmzalı Release APK oluştur ve doğrula
         if: steps.signing.outputs.has_release_signing == 'true'
+        working-directory: ${{ steps.diag.outputs.project_dir }}
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/yadda-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
-          mkdir -p dist dist-release
-          cp app/build/outputs/apk/release/app-release.apk dist/YADDA-release.apk
-          rm -f dist-release/*.apk
-          cp app/build/outputs/apk/release/app-release.apk dist-release/YADDA-release.apk
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK_PATH"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_PATH" >/dev/null
+          else
+            jarsigner -verify "$APK_PATH" >/dev/null
+          fi
+          mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
+          cp "$APK_PATH" "${{ github.workspace }}/dist/YADDA-release.apk"
+          cp "$APK_PATH" "${{ github.workspace }}/dist-release/YADDA-release.apk"
+          ls -lh "${{ github.workspace }}/dist/YADDA-release.apk"
 
       - name: APK dosyasını Actions Artifacts olarak yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: YADDA-APK-build-${{ github.run_number }}
           path: dist/*.apk
@@ -126,22 +198,15 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      - name: Son derleme için latest-build etiketini güncelle (Dal gönderimi)
-        if: "!startsWith(github.ref, 'refs/tags/v')"
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f latest-build "${{ github.sha }}"
-          git push -f origin latest-build
-
       - name: Son APK'yı GitHub Releases (latest-build) içine yükle
         if: "!startsWith(github.ref, 'refs/tags/v')"
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: latest-build
+          target_commitish: ${{ github.sha }}
           name: "YADDA Otomatik APK (Build #${{ github.run_number }})"
           body: |
-            Google AI Studio / GitHub gönderimi sonrası otomatik oluşturulan son YADDA APK dosyası.
+            Google AI Studio / GitHub gönderimi sonrası otomatik test edilip oluşturulan YADDA APK dosyası.
             Commit: ${{ github.sha }}
           prerelease: true
           files: |
@@ -150,7 +215,7 @@ jobs:
       - name: Resmi GitHub Release oluştur (v*.*.* etiketi için)
         id: gh_release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "YADDA ${{ steps.meta.outputs.tag }}"
