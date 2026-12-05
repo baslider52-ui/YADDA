@@ -1,64 +1,122 @@
-name: YADDA Android Release
+name: YADDA Otomatik APK
 
 on:
   push:
+    branches:
+      - '**'
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  build-apk:
+    name: Test ve APK Oluştur
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Depoyu indir
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: JDK 17 kur
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
+      - name: Android SDK lisanslarını onayla
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
 
-      - name: Restore google-services.json from GitHub Secrets
+      - name: Gradle kur ve önbellekle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: google-services.json hazırla
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
-            echo "ERROR: GOOGLE_SERVICES_JSON secret is missing."
-            exit 1
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "google-services.json GitHub Secrets üzerinden yüklendi."
+          elif [ -f app/google-services.json ]; then
+            echo "Depodaki app/google-services.json kullanılıyor."
+          else
+            echo "Uyarı: google-services.json bulunamadı; passthrough modu kullanılacak."
           fi
-          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
-      - name: Decode Release Keystore from GitHub Secrets
+      - name: Debug keystore hazırla
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+              echo "debug.keystore depodaki debug.keystore.base64 dosyasından çözüldü."
+            else
+              keytool -genkeypair -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "Yedek debug.keystore oluşturuldu."
+            fi
+          fi
+
+      - name: Release imzalama secretlarını kontrol et
+        id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing."
-            exit 1
-          fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/tamira-upload-key.jks"
-
-      - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
-
-      - name: Build Signed Release APK
-        env:
-          KEYSTORE_PATH: ${{ runner.temp }}/tamira-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/yadda-upload-key.jks"
+            echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore hazır, imzalı Release APK de derlenecek."
+          else
+            echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
+            echo "Release keystore secretları eksik; doğrudan kurulabilir Debug APK oluşturulacak."
+          fi
 
-      - name: Extract Release Metadata
+      - name: gradlew çalıştırma izni ver
+        run: chmod +x gradlew
+
+      - name: Birim testlerini çalıştır
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Debug APK oluştur
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          mkdir -p dist dist-release
+          cp app/build/outputs/apk/debug/app-debug.apk dist/YADDA-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist-release/YADDA-debug.apk
+
+      - name: İmzalı Release APK oluştur (Secretlar tanımlıysa)
+        if: steps.signing.outputs.has_release_signing == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/yadda-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          mkdir -p dist dist-release
+          cp app/build/outputs/apk/release/app-release.apk dist/YADDA-release.apk
+          rm -f dist-release/*.apk
+          cp app/build/outputs/apk/release/app-release.apk dist-release/YADDA-release.apk
+
+      - name: APK dosyasını Actions Artifacts olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: YADDA-APK-build-${{ github.run_number }}
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Sürüm bilgilerini hazırla
         id: meta
         run: |
           TAG="${GITHUB_REF_NAME:-v1.0.0}"
@@ -68,17 +126,41 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release with APK
+      - name: Son derleme için latest-build etiketini güncelle (Dal gönderimi)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest-build "${{ github.sha }}"
+          git push -f origin latest-build
+
+      - name: Son APK'yı GitHub Releases (latest-build) içine yükle
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: "YADDA Otomatik APK (Build #${{ github.run_number }})"
+          body: |
+            Google AI Studio / GitHub gönderimi sonrası otomatik oluşturulan son YADDA APK dosyası.
+            Commit: ${{ github.sha }}
+          prerelease: true
+          files: |
+            dist-release/*.apk
+
+      - name: Resmi GitHub Release oluştur (v*.*.* etiketi için)
         id: gh_release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "YADDA ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
+          prerelease: false
           files: |
-            app/build/outputs/apk/release/app-release.apk
+            dist-release/*.apk
 
-      - name: Notify Firebase Cloud Function for FCM app_updates
+      - name: FCM app_updates bildirimini tetikle (Resmi sürümde)
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           WEBHOOK_URL: ${{ secrets.FIREBASE_UPDATE_WEBHOOK_URL }}
           WEBHOOK_SECRET: ${{ secrets.UPDATE_WEBHOOK_SECRET }}
@@ -87,7 +169,7 @@ jobs:
           PUBLISHED_AT: ${{ steps.meta.outputs.published_at }}
         run: |
           if [ -z "$WEBHOOK_URL" ] || [ -z "$WEBHOOK_SECRET" ]; then
-            echo "Skipping FCM webhook: FIREBASE_UPDATE_WEBHOOK_URL or UPDATE_WEBHOOK_SECRET not configured."
+            echo "FCM webhook atlandı: FIREBASE_UPDATE_WEBHOOK_URL veya UPDATE_WEBHOOK_SECRET tanımlı değil."
             exit 0
           fi
           curl -fsS -X POST "$WEBHOOK_URL" \
