@@ -8,13 +8,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,9 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -71,8 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -83,9 +86,13 @@ import com.example.data.model.ExpiryStatus
 import com.example.data.model.ProductStatus
 import com.example.data.model.TamiraCategories
 import com.example.data.model.UiState
+import com.example.ui.components.AdaptiveFieldWithAccessory
+import com.example.ui.components.AdaptivePair
 import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ResponsiveChipGroup
+import com.example.ui.components.ResponsiveSegmentedTabs
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TamiraDatePickerDialog
 import com.example.ui.components.YaddaHandLoader
@@ -109,6 +116,7 @@ fun ExpiryListScreen(
     var filterTab by remember { mutableIntStateOf(0) } // 0=Aktif (SKT sıralı), 1=Yaklaşan/Geçmiş, 2=Tüketildi
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddProduct,
@@ -144,48 +152,45 @@ fun ExpiryListScreen(
                         .testTag("expiry_search_input")
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onOpenAiAutoFill,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Yapay Zekâ")
+                AdaptivePair(
+                    minSideBySideWidth = 300.dp,
+                    maxFontScaleForSideBySide = 1.35f,
+                    matchRowHeight = true,
+                    first = { mod ->
+                        OutlinedButton(
+                            onClick = onOpenAiAutoFill,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = mod.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Yapay Zekâ", textAlign = TextAlign.Center, maxLines = 2)
+                        }
+                    },
+                    second = { mod ->
+                        OutlinedButton(
+                            onClick = onOpenBarcodeScanner,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = mod.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Barkod Tara", textAlign = TextAlign.Center, maxLines = 2)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = onOpenBarcodeScanner,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Barkod Tara")
-                    }
-                }
+                )
                 Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = filterTab == 0,
-                        onClick = { filterTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(0, 3)
-                    ) { Text("Aktif") }
-                    SegmentedButton(
-                        selected = filterTab == 1,
-                        onClick = { filterTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(1, 3)
-                    ) { Text("Yaklaşan") }
-                    SegmentedButton(
-                        selected = filterTab == 2,
-                        onClick = { filterTab = 2 },
-                        shape = SegmentedButtonDefaults.itemShape(2, 3)
-                    ) { Text("Tüketilen") }
-                }
+                ResponsiveSegmentedTabs(
+                    options = listOf("Aktif", "Yaklaşan", "Tüketilen"),
+                    selectedIndex = filterTab,
+                    onSelect = { filterTab = it }
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 ) {
                     val cats = listOf("Tümü") + TamiraCategories.expiryCategories
                     cats.forEach { cat ->
@@ -285,108 +290,169 @@ private fun ExpiryProductCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (product.imageUri.isNotBlank()) {
-                    AsyncImage(
-                        model = product.imageUri,
-                        contentDescription = product.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(statusContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (status == ExpiryStatus.EXPIRED) Icons.Rounded.Warning else Icons.Rounded.Inventory2,
-                            contentDescription = null,
-                            tint = statusColor
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = product.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${product.category} • SKT: ${DateUtils.formatShortDateTr(product.expiryDateMillis)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!isConsumed) {
-                        Text(
-                            text = DateUtils.formatDaysRemainingTr(days),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = JetBrainsMonoFamily,
-                            color = statusColor
-                        )
-                    }
-                }
-                StatusPill(
-                    label = status.label,
-                    textColor = statusColor,
-                    containerColor = statusContainer
-                )
-            }
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            val stackStatusPill = maxWidth < 300.dp || fontScale > 1.35f
+            val stackControls = maxWidth < 310.dp || fontScale > 1.35f
 
-            if (status == ExpiryStatus.EXPIRED) {
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    color = semanticColors.dangerContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Son kullanma tarihi geçmiştir. Güvenli değildir, tüketmeyiniz.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = semanticColors.danger,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
-            if (!isConsumed) {
-                Spacer(Modifier.height(10.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onAdjustQuantity(-1) },
-                            enabled = product.quantity > 0L
-                        ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Miktarı azalt")
-                        }
-                        Text(
-                            text = "${product.quantity} adet",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = JetBrainsMonoFamily
+                    if (product.imageUri.isNotBlank()) {
+                        AsyncImage(
+                            model = product.imageUri,
+                            contentDescription = product.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
                         )
-                        IconButton(onClick = { onAdjustQuantity(1) }) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Miktarı artır")
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(statusContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (status == ExpiryStatus.EXPIRED) Icons.Rounded.Warning else Icons.Rounded.Inventory2,
+                                contentDescription = null,
+                                tint = statusColor
+                            )
                         }
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = product.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${product.category} • SKT: ${DateUtils.formatShortDateTr(product.expiryDateMillis)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!isConsumed) {
+                            Text(
+                                text = DateUtils.formatDaysRemainingTr(days),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = statusColor
+                            )
+                        }
+                        if (stackStatusPill) {
+                            Spacer(Modifier.height(6.dp))
+                            StatusPill(
+                                label = status.label,
+                                textColor = statusColor,
+                                containerColor = statusContainer
+                            )
+                        }
+                    }
+                    if (!stackStatusPill) {
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(
+                            label = status.label,
+                            textColor = statusColor,
+                            containerColor = statusContainer
+                        )
+                    }
+                }
 
-                    OutlinedButton(
-                        onClick = onMarkConsumed,
-                        shape = RoundedCornerShape(12.dp)
+                if (status == ExpiryStatus.EXPIRED) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        color = semanticColors.dangerContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Tüketildi")
+                        Text(
+                            text = "Son kullanma tarihi geçmiştir. Güvenli değildir, tüketmeyiniz.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = semanticColors.danger,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                if (!isConsumed) {
+                    Spacer(Modifier.height(10.dp))
+                    if (stackControls) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onAdjustQuantity(-1) },
+                                    enabled = product.quantity > 0L
+                                ) {
+                                    Icon(Icons.Rounded.Remove, contentDescription = "Miktarı azalt")
+                                }
+                                Text(
+                                    text = "${product.quantity} adet",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = JetBrainsMonoFamily
+                                )
+                                IconButton(onClick = { onAdjustQuantity(1) }) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Miktarı artır")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onMarkConsumed,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Tüketildi", textAlign = TextAlign.Center)
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                IconButton(
+                                    onClick = { onAdjustQuantity(-1) },
+                                    enabled = product.quantity > 0L
+                                ) {
+                                    Icon(Icons.Rounded.Remove, contentDescription = "Miktarı azalt")
+                                }
+                                Text(
+                                    text = "${product.quantity} adet",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = JetBrainsMonoFamily
+                                )
+                                IconButton(onClick = { onAdjustQuantity(1) }) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Miktarı artır")
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = onMarkConsumed,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Tüketildi")
+                            }
+                        }
                     }
                 }
             }
@@ -407,9 +473,10 @@ fun ExpiryDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text("Ürün Detayı") },
+                title = { Text("Ürün Detayı", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -491,8 +558,8 @@ fun ExpiryDetailScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(product.name, style = MaterialTheme.typography.headlineSmall)
@@ -528,16 +595,20 @@ fun ExpiryDetailScreen(
             Button(
                 onClick = { onMarkConsumed(!isConsumed) },
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 50.dp)
             ) {
                 Icon(
                     imageVector = if (isConsumed) Icons.Rounded.Restore else Icons.Rounded.CheckCircle,
                     contentDescription = null
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(if (isConsumed) "Ürünü Tekrar Aktif Yap" else "Tüketildi Olarak İşaretle")
+                Text(
+                    text = if (isConsumed) "Ürünü Tekrar Aktif Yap" else "Tüketildi Olarak İşaretle",
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -607,9 +678,16 @@ fun ExpiryFormScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text(if (existing == null) "Ürün Ekle" else "Ürünü Düzenle") },
+                title = {
+                    Text(
+                        text = if (existing == null) "Ürün Ekle" else "Ürünü Düzenle",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -622,6 +700,7 @@ fun ExpiryFormScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -634,26 +713,33 @@ fun ExpiryFormScreen(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { launchCamera() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fotoğraf Çek")
+            AdaptivePair(
+                minSideBySideWidth = 310.dp,
+                maxFontScaleForSideBySide = 1.3f,
+                matchRowHeight = true,
+                first = { mod ->
+                    OutlinedButton(
+                        onClick = { launchCamera() },
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fotoğraf Çek", textAlign = TextAlign.Center, maxLines = 2)
+                    }
+                },
+                second = { mod ->
+                    OutlinedButton(
+                        onClick = {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Galeriden Seç", textAlign = TextAlign.Center, maxLines = 2)
+                    }
                 }
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Galeriden Seç")
-                }
-            }
+            )
 
             if (imageUri.isNotBlank()) {
                 AsyncImage(
@@ -677,28 +763,29 @@ fun ExpiryFormScreen(
                     .testTag("expiry_name_input")
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = brand,
-                    onValueChange = { brand = it },
-                    label = { Text("Marka (İsteğe Bağlı)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = lotNumber,
-                    onValueChange = { lotNumber = it },
-                    label = { Text("Parti / Lot No") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            AdaptivePair(
+                first = { mod ->
+                    OutlinedTextField(
+                        value = brand,
+                        onValueChange = { brand = it },
+                        label = { Text("Marka (İsteğe Bağlı)") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                second = { mod ->
+                    OutlinedTextField(
+                        value = lotNumber,
+                        onValueChange = { lotNumber = it },
+                        label = { Text("Parti / Lot No") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                }
+            )
 
             Text("Kategori", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
+            ResponsiveChipGroup {
                 TamiraCategories.expiryCategories.forEach { cat ->
                     FilterChip(
                         selected = category == cat,
@@ -711,23 +798,31 @@ fun ExpiryFormScreen(
             OutlinedButton(
                 onClick = { pickingExpiry = true },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Son Kullanma Tarihi: ${DateUtils.formatDateTr(expiryDateMillis)}")
+                Text(
+                    text = "Son Kullanma Tarihi: ${DateUtils.formatDateTr(expiryDateMillis)}",
+                    textAlign = TextAlign.Center
+                )
             }
 
             OutlinedButton(
                 onClick = { pickingProduction = true },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (productionDateMillis > 0L) "Üretim Tarihi: ${DateUtils.formatDateTr(productionDateMillis)}"
-                    else "Üretim Tarihi Ekle (İsteğe Bağlı)"
+                    text = if (productionDateMillis > 0L) "Üretim Tarihi: ${DateUtils.formatDateTr(productionDateMillis)}"
+                    else "Üretim Tarihi Ekle (İsteğe Bağlı)",
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -742,7 +837,7 @@ fun ExpiryFormScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Adet", style = MaterialTheme.typography.titleSmall)
+                    Text("Adet", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { if (quantity > 1) quantity-- }) {
                             Icon(Icons.Rounded.Remove, contentDescription = "Azalt")
@@ -759,31 +854,31 @@ fun ExpiryFormScreen(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = barcode,
-                    onValueChange = { barcode = it },
-                    label = { Text("Barkod") },
-                    leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = onOpenBarcodeScanner,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .height(54.dp)
-                        .testTag("expiry_scan_barcode_button")
-                ) {
-                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Barkod Tara")
-                    Spacer(Modifier.width(6.dp))
-                    Text("Barkod Tara")
+            AdaptiveFieldWithAccessory(
+                field = { mod ->
+                    OutlinedTextField(
+                        value = barcode,
+                        onValueChange = { barcode = it },
+                        label = { Text("Barkod") },
+                        leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                accessory = { mod ->
+                    Button(
+                        onClick = onOpenBarcodeScanner,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = mod
+                            .heightIn(min = 52.dp)
+                            .testTag("expiry_scan_barcode_button")
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Barkod Tara")
+                        Spacer(Modifier.width(6.dp))
+                        Text("Barkod Tara", textAlign = TextAlign.Center)
+                    }
                 }
-            }
+            )
 
             OutlinedTextField(
                 value = notes,
@@ -817,15 +912,19 @@ fun ExpiryFormScreen(
                 },
                 enabled = name.isNotBlank() && !isBusy,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("save_expiry_button")
             ) {
                 if (isBusy) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Text(if (existing == null) "Ürünü Kaydet" else "Değişiklikleri Kaydet")
+                    Text(
+                        text = if (existing == null) "Ürünü Kaydet" else "Değişiklikleri Kaydet",
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

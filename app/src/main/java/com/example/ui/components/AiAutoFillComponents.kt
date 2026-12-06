@@ -8,16 +8,20 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -78,6 +82,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -106,6 +112,7 @@ fun AiAutoFillTriggerCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
@@ -139,6 +146,8 @@ fun AiAutoFillTriggerCard(
                     text = "Yapay zekâ ile otomatik doldur",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(Modifier.height(2.dp))
@@ -200,8 +209,11 @@ fun AiSourcePickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -300,37 +312,55 @@ fun AiSourcePickerSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedButton(
-                                    onClick = { launchCamera() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("ai_source_camera_button")
-                                ) {
-                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Kamerayla Çek")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        galleryPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            AdaptivePair(
+                                minSideBySideWidth = 300.dp,
+                                maxFontScaleForSideBySide = 1.3f,
+                                horizontalSpacing = 10.dp,
+                                verticalSpacing = 8.dp,
+                                matchRowHeight = true,
+                                first = { mod ->
+                                    OutlinedButton(
+                                        onClick = { launchCamera() },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = mod
+                                            .heightIn(min = 48.dp)
+                                            .testTag("ai_source_camera_button")
+                                    ) {
+                                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Kamerayla Çek",
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("ai_source_gallery_button")
-                                ) {
-                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Galeriden Seç")
+                                    }
+                                },
+                                second = { mod ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            galleryPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = mod
+                                            .heightIn(min = 48.dp)
+                                            .testTag("ai_source_gallery_button")
+                                    ) {
+                                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Galeriden Seç",
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                            }
+                            )
                         }
                     }
 
@@ -415,13 +445,15 @@ fun AiSourcePickerSheet(
                                     onClick = { onAnalyzeText(pastedText) },
                                     enabled = pastedText.isNotBlank(),
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .testTag("ai_analyze_text_button")
                                 ) {
                                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Metni Analiz Et")
+                                    Text("Metni Analiz Et", textAlign = TextAlign.Center)
                                 }
                             }
                         }
@@ -442,7 +474,12 @@ fun AiCategorySelectionDialog(
         onDismissRequest = onCancel,
         title = { Text("Hangi kayıt türüne eklensin?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = draft.categoryReason.ifBlank {
                         "Paylaştığın içerik birden fazla kayıt türüne benziyor. Kayıt türünü seçerek devam edebilirsin."
@@ -475,8 +512,11 @@ fun AiCategorySelectionDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text("Vazgeç")
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) {
+                Text("Vazgeç", textAlign = TextAlign.Center)
             }
         }
     )
@@ -539,14 +579,12 @@ fun AiReviewConfirmationDialog(
             topBar = {
                 TopAppBar(
                     title = {
-                        Column {
-                            Text("Bilgilerini kontrol et", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "YADDA bilgileri belgeden çıkardı. Kaydetmeden önce kontrol edebilirsin.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Bilgilerini kontrol et",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     },
                     navigationIcon = {
                         IconButton(onClick = { if (!isBusy) onCancel() }) {
@@ -557,44 +595,54 @@ fun AiReviewConfirmationDialog(
             },
             bottomBar = {
                 Surface(tonalElevation = 3.dp) {
-                    Row(
+                    AdaptivePair(
+                        minSideBySideWidth = 310.dp,
+                        maxFontScaleForSideBySide = 1.35f,
+                        horizontalSpacing = 10.dp,
+                        verticalSpacing = 8.dp,
+                        firstWeight = 1f,
+                        secondWeight = 1.35f,
+                        matchRowHeight = true,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .imePadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onCancel,
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("cancel_ai_review_button")
-                        ) {
-                            Text("Vazgeç")
-                        }
-                        Button(
-                            onClick = { onConfirmSave(draft) },
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1.4f)
-                                .height(50.dp)
-                                .testTag("confirm_save_ai_draft_button")
-                        ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Onayla ve Kaydet")
+                        first = { mod ->
+                            OutlinedButton(
+                                onClick = onCancel,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = mod
+                                    .heightIn(min = 50.dp)
+                                    .testTag("cancel_ai_review_button")
+                            ) {
+                                Text("Vazgeç", textAlign = TextAlign.Center)
+                            }
+                        },
+                        second = { mod ->
+                            Button(
+                                onClick = { onConfirmSave(draft) },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = mod
+                                    .heightIn(min = 50.dp)
+                                    .testTag("confirm_save_ai_draft_button")
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Onayla ve Kaydet", textAlign = TextAlign.Center)
+                                }
                             }
                         }
-                    }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -606,9 +654,22 @@ fun AiReviewConfirmationDialog(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "YADDA bilgileri belgeden çıkardı. Kaydetmeden önce kontrol edebilirsin.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+
                 // Category switcher pills
                 Text("Kayıt Türü", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResponsiveChipGroup {
                     listOf(
                         AiRecordCategory.WARRANTY,
                         AiRecordCategory.SUBSCRIPTION,
@@ -814,28 +875,31 @@ private fun WarrantyReviewFields(
             .testTag("ai_review_warranty_name")
     )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.brand,
-            onValueChange = { v -> onDraftChange { it.copy(brand = v) } },
-            label = { Text("Marka") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-            value = draft.model,
-            onValueChange = { v -> onDraftChange { it.copy(model = v) } },
-            label = { Text("Model") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    AdaptivePair(
+        minSideBySideWidth = 340.dp,
+        maxFontScaleForSideBySide = 1.25f,
+        first = { mod ->
+            OutlinedTextField(
+                value = draft.brand,
+                onValueChange = { v -> onDraftChange { it.copy(brand = v) } },
+                label = { Text("Marka") },
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        second = { mod ->
+            OutlinedTextField(
+                value = draft.model,
+                onValueChange = { v -> onDraftChange { it.copy(model = v) } },
+                label = { Text("Model") },
+                singleLine = true,
+                modifier = mod
+            )
+        }
+    )
 
     Text("Kategori", style = MaterialTheme.typography.titleSmall)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    ResponsiveChipGroup {
         TamiraCategories.warrantyCategories.forEach { cat ->
             FilterChip(
                 selected = draft.warrantyCategory == cat,
@@ -853,13 +917,17 @@ private fun WarrantyReviewFields(
     OutlinedButton(
         onClick = onPickPurchaseDate,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
     ) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(
-            if (draft.purchaseDateMillis > 0L) DateUtils.formatDateTr(draft.purchaseDateMillis)
-            else "Tarih seçin (Belgede bulunamadı)"
+            text = if (draft.purchaseDateMillis > 0L) DateUtils.formatDateTr(draft.purchaseDateMillis)
+            else "Tarih seçin (Belgede bulunamadı)",
+            textAlign = TextAlign.Center
         )
     }
 
@@ -867,10 +935,7 @@ private fun WarrantyReviewFields(
         label = "Garanti Süresi (Ay) *",
         confidence = if (draft.warrantyMonths == null) FieldConfidence.MISSING else FieldConfidence.HIGH
     )
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    ResponsiveChipGroup {
         listOf(12 to "1 Yıl", 24 to "2 Yıl", 36 to "3 Yıl", 60 to "5 Yıl").forEach { (m, label) ->
             FilterChip(
                 selected = draft.warrantyMonths == m,
@@ -921,72 +986,92 @@ private fun WarrantyReviewFields(
     OutlinedButton(
         onClick = onPickEndDate,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
     ) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(
-            if (draft.warrantyEndDateMillis > 0L) DateUtils.formatDateTr(draft.warrantyEndDateMillis)
-            else "Bitiş tarihini seçin"
+            text = if (draft.warrantyEndDateMillis > 0L) DateUtils.formatDateTr(draft.warrantyEndDateMillis)
+            else "Bitiş tarihini seçin",
+            textAlign = TextAlign.Center
         )
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.price?.toString().orEmpty(),
-            onValueChange = { raw ->
-                val v = raw.replace(",", ".").toDoubleOrNull()
-                onDraftChange { it.copy(price = v) }
-            },
-            label = { Text("Fiyat") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            CurrencyCode.entries.forEach { c ->
-                FilterChip(
-                    selected = draft.currency == c.code,
-                    onClick = { onDraftChange { it.copy(currency = c.code) } },
-                    label = { Text(c.symbol) }
-                )
+    AdaptiveFieldWithAccessory(
+        field = { mod ->
+            OutlinedTextField(
+                value = draft.price?.toString().orEmpty(),
+                onValueChange = { raw ->
+                    val v = raw.replace(",", ".").toDoubleOrNull()
+                    onDraftChange { it.copy(price = v) }
+                },
+                label = { Text("Fiyat") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        accessory = { mod ->
+            ResponsiveChipGroup(modifier = mod, horizontalSpacing = 6.dp) {
+                CurrencyCode.entries.forEach { c ->
+                    FilterChip(
+                        selected = draft.currency == c.code,
+                        onClick = { onDraftChange { it.copy(currency = c.code) } },
+                        label = { Text(c.symbol) }
+                    )
+                }
             }
         }
-    }
+    )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.storeName,
-            onValueChange = { v -> onDraftChange { it.copy(storeName = v) } },
-            label = { Text("Satıcı / Mağaza") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-            value = draft.invoiceNumber,
-            onValueChange = { v -> onDraftChange { it.copy(invoiceNumber = v) } },
-            label = { Text("Fatura No") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    AdaptivePair(
+        minSideBySideWidth = 340.dp,
+        maxFontScaleForSideBySide = 1.25f,
+        first = { mod ->
+            OutlinedTextField(
+                value = draft.storeName,
+                onValueChange = { v -> onDraftChange { it.copy(storeName = v) } },
+                label = { Text("Satıcı / Mağaza") },
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        second = { mod ->
+            OutlinedTextField(
+                value = draft.invoiceNumber,
+                onValueChange = { v -> onDraftChange { it.copy(invoiceNumber = v) } },
+                label = { Text("Fatura No") },
+                singleLine = true,
+                modifier = mod
+            )
+        }
+    )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.serialNumber,
-            onValueChange = { v -> onDraftChange { it.copy(serialNumber = v) } },
-            label = { Text("Seri / IMEI No") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-            value = draft.warrantyBarcode,
-            onValueChange = { v -> onDraftChange { it.copy(warrantyBarcode = v) } },
-            label = { Text("Barkod") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    AdaptivePair(
+        minSideBySideWidth = 340.dp,
+        maxFontScaleForSideBySide = 1.25f,
+        first = { mod ->
+            OutlinedTextField(
+                value = draft.serialNumber,
+                onValueChange = { v -> onDraftChange { it.copy(serialNumber = v) } },
+                label = { Text("Seri / IMEI No") },
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        second = { mod ->
+            OutlinedTextField(
+                value = draft.warrantyBarcode,
+                onValueChange = { v -> onDraftChange { it.copy(warrantyBarcode = v) } },
+                label = { Text("Barkod") },
+                singleLine = true,
+                modifier = mod
+            )
+        }
+    )
 
     OutlinedTextField(
         value = draft.warrantyNotes,
@@ -1019,53 +1104,60 @@ private fun SubscriptionReviewFields(
             .testTag("ai_review_subscription_name")
     )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.provider,
-            onValueChange = { v -> onDraftChange { it.copy(provider = v) } },
-            label = { Text("Sağlayıcı") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-            value = draft.planName,
-            onValueChange = { v -> onDraftChange { it.copy(planName = v) } },
-            label = { Text("Plan") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    AdaptivePair(
+        minSideBySideWidth = 340.dp,
+        maxFontScaleForSideBySide = 1.25f,
+        first = { mod ->
+            OutlinedTextField(
+                value = draft.provider,
+                onValueChange = { v -> onDraftChange { it.copy(provider = v) } },
+                label = { Text("Sağlayıcı") },
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        second = { mod ->
+            OutlinedTextField(
+                value = draft.planName,
+                onValueChange = { v -> onDraftChange { it.copy(planName = v) } },
+                label = { Text("Plan") },
+                singleLine = true,
+                modifier = mod
+            )
+        }
+    )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.subAmount?.toString().orEmpty(),
-            onValueChange = { raw ->
-                onDraftChange { it.copy(subAmount = raw.replace(",", ".").toDoubleOrNull()) }
-            },
-            label = { Text("Ücret *") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            CurrencyCode.entries.forEach { c ->
-                FilterChip(
-                    selected = draft.subCurrency == c.code,
-                    onClick = { onDraftChange { it.copy(subCurrency = c.code) } },
-                    label = { Text(c.symbol) }
-                )
+    AdaptiveFieldWithAccessory(
+        field = { mod ->
+            OutlinedTextField(
+                value = draft.subAmount?.toString().orEmpty(),
+                onValueChange = { raw ->
+                    onDraftChange { it.copy(subAmount = raw.replace(",", ".").toDoubleOrNull()) }
+                },
+                label = { Text("Ücret *") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        accessory = { mod ->
+            ResponsiveChipGroup(modifier = mod, horizontalSpacing = 6.dp) {
+                CurrencyCode.entries.forEach { c ->
+                    FilterChip(
+                        selected = draft.subCurrency == c.code,
+                        onClick = { onDraftChange { it.copy(subCurrency = c.code) } },
+                        label = { Text(c.symbol) }
+                    )
+                }
             }
         }
-    }
+    )
 
     FieldLabelWithBadge(
         label = "Ödeme Periyodu *",
         confidence = if (draft.subFrequency.isNullOrBlank()) FieldConfidence.MISSING else FieldConfidence.HIGH
     )
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    ResponsiveChipGroup {
         SubscriptionFrequency.entries.forEach { freq ->
             FilterChip(
                 selected = draft.subFrequency == freq.name,
@@ -1083,38 +1175,52 @@ private fun SubscriptionReviewFields(
     OutlinedButton(
         onClick = onPickNextDate,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
     ) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(
-            if (draft.nextPaymentDateMillis > 0L) DateUtils.formatDateTr(draft.nextPaymentDateMillis)
-            else "Tam tarihi (Gün/Ay/Yıl) seçin"
+            text = if (draft.nextPaymentDateMillis > 0L) DateUtils.formatDateTr(draft.nextPaymentDateMillis)
+            else "Tam tarihi (Gün/Ay/Yıl) seçin",
+            textAlign = TextAlign.Center
         )
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedButton(
-            onClick = onPickStartDate,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                if (draft.startDateMillis > 0L) "Başlangıç: ${DateUtils.formatShortDateTr(draft.startDateMillis)}"
-                else "Başlangıç (İsteğe Bağlı)"
-            )
+    AdaptivePair(
+        minSideBySideWidth = 340.dp,
+        maxFontScaleForSideBySide = 1.25f,
+        first = { mod ->
+            OutlinedButton(
+                onClick = onPickStartDate,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = mod.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = if (draft.startDateMillis > 0L) "Başlangıç: ${DateUtils.formatShortDateTr(draft.startDateMillis)}"
+                    else "Başlangıç (İsteğe Bağlı)",
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        second = { mod ->
+            OutlinedButton(
+                onClick = onPickTrialDate,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = mod.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = if (draft.trialEndDateMillis > 0L) "Deneme: ${DateUtils.formatShortDateTr(draft.trialEndDateMillis)}"
+                    else "Deneme Bitişi",
+                    textAlign = TextAlign.Center
+                )
+            }
         }
-        OutlinedButton(
-            onClick = onPickTrialDate,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                if (draft.trialEndDateMillis > 0L) "Deneme: ${DateUtils.formatShortDateTr(draft.trialEndDateMillis)}"
-                else "Deneme Bitişi"
-            )
-        }
-    }
+    )
 
     OutlinedTextField(
         value = draft.paymentMethodLabel,
@@ -1126,10 +1232,7 @@ private fun SubscriptionReviewFields(
     )
 
     Text("Kategori", style = MaterialTheme.typography.titleSmall)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    ResponsiveChipGroup {
         TamiraCategories.subscriptionCategories.forEach { cat ->
             FilterChip(
                 selected = draft.subCategory == cat,
@@ -1169,28 +1272,31 @@ private fun ExpiryReviewFields(
             .testTag("ai_review_expiry_name")
     )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = draft.expiryBrand,
-            onValueChange = { v -> onDraftChange { it.copy(expiryBrand = v) } },
-            label = { Text("Marka") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-            value = draft.lotNumber,
-            onValueChange = { v -> onDraftChange { it.copy(lotNumber = v) } },
-            label = { Text("Parti / Lot No") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    AdaptivePair(
+        minSideBySideWidth = 340.dp,
+        maxFontScaleForSideBySide = 1.25f,
+        first = { mod ->
+            OutlinedTextField(
+                value = draft.expiryBrand,
+                onValueChange = { v -> onDraftChange { it.copy(expiryBrand = v) } },
+                label = { Text("Marka") },
+                singleLine = true,
+                modifier = mod
+            )
+        },
+        second = { mod ->
+            OutlinedTextField(
+                value = draft.lotNumber,
+                onValueChange = { v -> onDraftChange { it.copy(lotNumber = v) } },
+                label = { Text("Parti / Lot No") },
+                singleLine = true,
+                modifier = mod
+            )
+        }
+    )
 
     Text("Kategori", style = MaterialTheme.typography.titleSmall)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    ResponsiveChipGroup {
         TamiraCategories.expiryCategories.forEach { cat ->
             FilterChip(
                 selected = draft.expiryCategory == cat,
@@ -1208,26 +1314,34 @@ private fun ExpiryReviewFields(
     OutlinedButton(
         onClick = onPickExpiryDate,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
     ) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(
-            if (draft.expiryDateMillis > 0L) DateUtils.formatDateTr(draft.expiryDateMillis)
-            else "Son kullanma tarihini seçin"
+            text = if (draft.expiryDateMillis > 0L) DateUtils.formatDateTr(draft.expiryDateMillis)
+            else "Son kullanma tarihini seçin",
+            textAlign = TextAlign.Center
         )
     }
 
     OutlinedButton(
         onClick = onPickProductionDate,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
     ) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(
-            if (draft.productionDateMillis > 0L) "Üretim Tarihi: ${DateUtils.formatDateTr(draft.productionDateMillis)}"
-            else "Üretim Tarihi (İsteğe Bağlı)"
+            text = if (draft.productionDateMillis > 0L) "Üretim Tarihi: ${DateUtils.formatDateTr(draft.productionDateMillis)}"
+            else "Üretim Tarihi (İsteğe Bağlı)",
+            textAlign = TextAlign.Center
         )
     }
 
@@ -1294,10 +1408,14 @@ private fun FieldLabelWithBadge(
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f)
+        )
         StatusPill(label = badgeText, textColor = textColor, containerColor = bgColor)
     }
 }

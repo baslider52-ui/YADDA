@@ -7,13 +7,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Notifications
@@ -42,9 +44,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,10 +57,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -72,8 +72,10 @@ import com.example.data.model.CurrencyCode
 import com.example.data.model.NotificationCategory
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.components.AdaptivePair
 import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.MetricTile
+import com.example.ui.components.ResponsiveSegmentedTabs
 import com.example.ui.components.StatusPill
 import com.example.ui.components.YaddaHeaderBadge
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -169,12 +171,13 @@ fun DashboardScreen(
                                     text = "Merhaba, ${displayName.substringBefore(' ')}",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onPrimary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
+                        Spacer(Modifier.width(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = onOpenNotifications,
@@ -245,48 +248,52 @@ fun DashboardScreen(
                     onClick = onOpenAiAutoFill,
                     testTag = "dashboard_ai_autofill"
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    QuickActionChip(
-                        label = "Garanti Ekle",
-                        icon = Icons.Rounded.VerifiedUser,
-                        onClick = onQuickAddWarranty,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_add_warranty")
-                    )
-                    QuickActionChip(
-                        label = "Abonelik Ekle",
-                        icon = Icons.Rounded.Subscriptions,
-                        onClick = onQuickAddSubscription,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_add_subscription")
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    QuickActionChip(
-                        label = "Ürün Ekle",
-                        icon = Icons.Rounded.Inventory2,
-                        onClick = onQuickAddProduct,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_add_product")
-                    )
-                    QuickActionChip(
-                        label = "Barkod Tara",
-                        icon = Icons.Rounded.QrCodeScanner,
-                        onClick = onOpenBarcodeScanner,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("dashboard_scan_barcode")
-                    )
-                }
+                AdaptivePair(
+                    horizontalSpacing = 10.dp,
+                    verticalSpacing = 10.dp,
+                    minSideBySideWidth = 270.dp,
+                    maxFontScaleForSideBySide = 1.45f,
+                    matchRowHeight = true,
+                    first = { mod ->
+                        QuickActionChip(
+                            label = "Garanti Ekle",
+                            icon = Icons.Rounded.VerifiedUser,
+                            onClick = onQuickAddWarranty,
+                            modifier = mod.testTag("quick_add_warranty")
+                        )
+                    },
+                    second = { mod ->
+                        QuickActionChip(
+                            label = "Abonelik Ekle",
+                            icon = Icons.Rounded.Subscriptions,
+                            onClick = onQuickAddSubscription,
+                            modifier = mod.testTag("quick_add_subscription")
+                        )
+                    }
+                )
+                AdaptivePair(
+                    horizontalSpacing = 10.dp,
+                    verticalSpacing = 10.dp,
+                    minSideBySideWidth = 270.dp,
+                    maxFontScaleForSideBySide = 1.45f,
+                    matchRowHeight = true,
+                    first = { mod ->
+                        QuickActionChip(
+                            label = "Ürün Ekle",
+                            icon = Icons.Rounded.Inventory2,
+                            onClick = onQuickAddProduct,
+                            modifier = mod.testTag("quick_add_product")
+                        )
+                    },
+                    second = { mod ->
+                        QuickActionChip(
+                            label = "Barkod Tara",
+                            icon = Icons.Rounded.QrCodeScanner,
+                            onClick = onOpenBarcodeScanner,
+                            modifier = mod.testTag("dashboard_scan_barcode")
+                        )
+                    }
+                )
             }
         }
 
@@ -298,93 +305,137 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    MetricTile(
-                        title = "Toplam Kayıtlı Ürün",
-                        value = summary.totalProductsCount.toString(),
-                        icon = Icons.Rounded.Inventory2,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MetricTile(
-                        title = "Aktif Abonelik",
-                        value = summary.activeSubscriptionsCount.toString(),
-                        icon = Icons.Rounded.Subscriptions,
-                        accentColor = MaterialTheme.colorScheme.secondary,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    MetricTile(
-                        title = "Yaklaşan Garanti",
-                        value = summary.upcomingWarrantiesCount.toString(),
-                        icon = Icons.Rounded.VerifiedUser,
-                        accentColor = semanticColors.warning,
-                        containerColor = semanticColors.warningContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MetricTile(
-                        title = "Yaklaşan SKT",
-                        value = summary.upcomingExpiryCount.toString(),
-                        icon = Icons.Rounded.WarningAmber,
-                        accentColor = semanticColors.danger,
-                        containerColor = semanticColors.dangerContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                AdaptivePair(
+                    horizontalSpacing = 10.dp,
+                    verticalSpacing = 10.dp,
+                    minSideBySideWidth = 270.dp,
+                    maxFontScaleForSideBySide = 1.45f,
+                    matchRowHeight = true,
+                    first = { mod ->
+                        MetricTile(
+                            title = "Toplam Kayıtlı Ürün",
+                            value = summary.totalProductsCount.toString(),
+                            icon = Icons.Rounded.Inventory2,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = mod
+                        )
+                    },
+                    second = { mod ->
+                        MetricTile(
+                            title = "Aktif Abonelik",
+                            value = summary.activeSubscriptionsCount.toString(),
+                            icon = Icons.Rounded.Subscriptions,
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = mod
+                        )
+                    }
+                )
+                AdaptivePair(
+                    horizontalSpacing = 10.dp,
+                    verticalSpacing = 10.dp,
+                    minSideBySideWidth = 270.dp,
+                    maxFontScaleForSideBySide = 1.45f,
+                    matchRowHeight = true,
+                    first = { mod ->
+                        MetricTile(
+                            title = "Yaklaşan Garanti",
+                            value = summary.upcomingWarrantiesCount.toString(),
+                            icon = Icons.Rounded.VerifiedUser,
+                            accentColor = semanticColors.warning,
+                            containerColor = semanticColors.warningContainer,
+                            modifier = mod
+                        )
+                    },
+                    second = { mod ->
+                        MetricTile(
+                            title = "Yaklaşan SKT",
+                            value = summary.upcomingExpiryCount.toString(),
+                            icon = Icons.Rounded.WarningAmber,
+                            accentColor = semanticColors.danger,
+                            containerColor = semanticColors.dangerContainer,
+                            modifier = mod
+                        )
+                    }
+                )
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
+                    val fontScale = LocalDensity.current.fontScale
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        val stackMonthlyCost = maxWidth < 330.dp || fontScale > 1.25f || monthlyCostDisplay.length > 14
+
+                        @Composable
+                        fun CostHeader(headerMod: Modifier) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = headerMod
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccountBalanceWallet,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Bu Ayki Abonelik Gideri",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "Tüm aktif dönemlerin aylık karşılığı",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        if (stackMonthlyCost) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                CostHeader(Modifier.fillMaxWidth())
+                                Text(
+                                    text = monthlyCostDisplay,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 52.dp)
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column {
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CostHeader(Modifier.weight(1f))
                                 Text(
-                                    text = "Bu Ayki Abonelik Gideri",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = "Tüm aktif dönemlerin aylık karşılığı",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = monthlyCostDisplay,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
-                        Text(
-                            text = monthlyCostDisplay,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                     }
                 }
             }
@@ -398,22 +449,14 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = selectedUpcomingTab == 0,
-                        onClick = { selectedUpcomingTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) {
-                        Text("Önümüzdeki 7 Gün (${summary.upcoming7Days.size})")
-                    }
-                    SegmentedButton(
-                        selected = selectedUpcomingTab == 1,
-                        onClick = { selectedUpcomingTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) {
-                        Text("8–30 Gün (${summary.upcoming30Days.size})")
-                    }
-                }
+                ResponsiveSegmentedTabs(
+                    options = listOf(
+                        "Önümüzdeki 7 Gün (${summary.upcoming7Days.size})",
+                        "8–30 Gün (${summary.upcoming30Days.size})"
+                    ),
+                    selectedIndex = selectedUpcomingTab,
+                    onSelect = { selectedUpcomingTab = it }
+                )
             }
         }
 
@@ -459,15 +502,19 @@ fun DashboardScreen(
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "Öncelikli Bildirimler",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
                 )
-                FilledTonalButton(onClick = onOpenNotifications) {
+                FilledTonalButton(
+                    onClick = onOpenNotifications,
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
                     Text("Tümü")
                 }
             }
@@ -531,13 +578,15 @@ fun DashboardScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = item.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 StatusPill(
                                     label = NotificationCategory.fromRaw(item.category).label,
@@ -572,11 +621,14 @@ private fun QuickActionChip(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier
+            .defaultMinSize(minHeight = 78.dp)
+            .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
@@ -596,7 +648,8 @@ private fun QuickActionChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -645,14 +698,14 @@ private fun UpcomingEventRow(
                 Text(
                     text = event.title,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = event.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

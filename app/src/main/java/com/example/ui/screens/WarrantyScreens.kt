@@ -10,13 +10,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,9 +76,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -85,9 +91,13 @@ import com.example.data.model.TamiraCategories
 import com.example.data.model.UiState
 import com.example.data.model.WarrantyItem
 import com.example.data.model.WarrantyStatus
+import com.example.ui.components.AdaptiveFieldWithAccessory
+import com.example.ui.components.AdaptivePair
 import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ResponsiveChipGroup
+import com.example.ui.components.ResponsiveKeyValue
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TamiraDatePickerDialog
 import com.example.ui.components.YaddaHandLoader
@@ -108,6 +118,7 @@ fun WarrantyListScreen(
     var selectedCategory by remember { mutableStateOf("Tümü") }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddWarranty,
@@ -143,30 +154,39 @@ fun WarrantyListScreen(
                         .testTag("warranty_search_input")
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onOpenAiAutoFill,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Yapay Zekâ")
+                AdaptivePair(
+                    minSideBySideWidth = 300.dp,
+                    maxFontScaleForSideBySide = 1.35f,
+                    matchRowHeight = true,
+                    first = { mod ->
+                        OutlinedButton(
+                            onClick = onOpenAiAutoFill,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = mod.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Yapay Zekâ", textAlign = TextAlign.Center, maxLines = 2)
+                        }
+                    },
+                    second = { mod ->
+                        OutlinedButton(
+                            onClick = onOpenBarcodeScanner,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = mod.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Barkod Tara", textAlign = TextAlign.Center, maxLines = 2)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = onOpenBarcodeScanner,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Barkod Tara")
-                    }
-                }
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 ) {
                     val cats = listOf("Tümü") + TamiraCategories.warrantyCategories
                     cats.forEach { cat ->
@@ -253,66 +273,80 @@ private fun WarrantyCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (item.productImageUri.isNotBlank()) {
-                AsyncImage(
-                    model = item.productImageUri,
-                    contentDescription = item.productName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VerifiedUser,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            val stackStatusPill = maxWidth < 300.dp || fontScale > 1.35f
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (item.productImageUri.isNotBlank()) {
+                    AsyncImage(
+                        model = item.productImageUri,
+                        contentDescription = item.productName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.productName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            item.brand.takeIf { it.isNotBlank() },
+                            item.category
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Bitiş: ${DateUtils.formatShortDateTr(item.warrantyEndDateMillis)} (${DateUtils.formatDaysRemainingTr(days)})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = JetBrainsMonoFamily,
+                        color = statusColor
+                    )
+                    if (stackStatusPill) {
+                        Spacer(Modifier.height(6.dp))
+                        StatusPill(
+                            label = status.label,
+                            textColor = statusColor,
+                            containerColor = statusContainer
+                        )
+                    }
+                }
+                if (!stackStatusPill) {
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(
+                        label = status.label,
+                        textColor = statusColor,
+                        containerColor = statusContainer
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.productName,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = listOfNotNull(
-                        item.brand.takeIf { it.isNotBlank() },
-                        item.category
-                    ).joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Bitiş: ${DateUtils.formatShortDateTr(item.warrantyEndDateMillis)} (${DateUtils.formatDaysRemainingTr(days)})",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = JetBrainsMonoFamily,
-                    color = statusColor
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            StatusPill(
-                label = status.label,
-                textColor = statusColor,
-                containerColor = statusContainer
-            )
         }
     }
 }
@@ -331,9 +365,10 @@ fun WarrantyDetailScreen(
     var showInvoicePreview by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text("Garanti Detayı") },
+                title = { Text("Garanti Detayı", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -394,8 +429,8 @@ fun WarrantyDetailScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.productName, style = MaterialTheme.typography.headlineSmall)
@@ -471,11 +506,13 @@ fun WarrantyDetailScreen(
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Rounded.ReceiptLong, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Faturayı Görüntüle")
+                    Text("Faturayı Görüntüle", textAlign = TextAlign.Center)
                 }
             }
 
@@ -490,7 +527,7 @@ fun WarrantyDetailScreen(
                             val parts = entry.split("|")
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     text = parts.getOrElse(1) { entry },
@@ -527,15 +564,17 @@ fun WarrantyDetailScreen(
             onDismissRequest = { showInvoicePreview = false },
             title = { Text("Fatura Görüntüsü") },
             text = {
-                AsyncImage(
-                    model = item.invoiceUri,
-                    contentDescription = "Fatura",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    AsyncImage(
+                        model = item.invoiceUri,
+                        contentDescription = "Fatura",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 340.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = { showInvoicePreview = false }) {
@@ -622,9 +661,16 @@ fun WarrantyFormScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text(if (existing == null) "Garanti Ekle" else "Garantiyi Düzenle") },
+                title = {
+                    Text(
+                        text = if (existing == null) "Garanti Ekle" else "Garantiyi Düzenle",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -637,6 +683,7 @@ fun WarrantyFormScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -659,28 +706,29 @@ fun WarrantyFormScreen(
                     .testTag("warranty_name_input")
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = brand,
-                    onValueChange = { brand = it },
-                    label = { Text("Marka") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("Model") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            AdaptivePair(
+                first = { mod ->
+                    OutlinedTextField(
+                        value = brand,
+                        onValueChange = { brand = it },
+                        label = { Text("Marka") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                second = { mod ->
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text("Model") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                }
+            )
 
             Text("Kategori", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
+            ResponsiveChipGroup {
                 TamiraCategories.warrantyCategories.forEach { cat ->
                     FilterChip(
                         selected = category == cat,
@@ -693,18 +741,20 @@ fun WarrantyFormScreen(
             OutlinedButton(
                 onClick = { showDatePicker = true },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Satın Alma Tarihi: ${DateUtils.formatDateTr(purchaseDateMillis)}")
+                Text(
+                    text = "Satın Alma Tarihi: ${DateUtils.formatDateTr(purchaseDateMillis)}",
+                    textAlign = TextAlign.Center
+                )
             }
 
             Text("Garanti Süresi", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
+            ResponsiveChipGroup {
                 listOf(6 to "6 Ay", 12 to "1 Yıl", 24 to "2 Yıl", 36 to "3 Yıl", 60 to "5 Yıl").forEach { (m, label) ->
                     FilterChip(
                         selected = warrantyMonths == m,
@@ -752,46 +802,51 @@ fun WarrantyFormScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = priceText,
-                    onValueChange = { priceText = it },
-                    label = { Text("Satın Alma Fiyatı") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CurrencyCode.entries.forEach { c ->
-                        FilterChip(
-                            selected = currency == c.code,
-                            onClick = { currency = c.code },
-                            label = { Text(c.symbol) }
-                        )
+            AdaptiveFieldWithAccessory(
+                field = { mod ->
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it },
+                        label = { Text("Satın Alma Fiyatı") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                accessory = { mod ->
+                    ResponsiveChipGroup(horizontalSpacing = 6.dp, modifier = mod) {
+                        CurrencyCode.entries.forEach { c ->
+                            FilterChip(
+                                selected = currency == c.code,
+                                onClick = { currency = c.code },
+                                label = { Text(c.symbol) }
+                            )
+                        }
                     }
                 }
-            }
+            )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = storeName,
-                    onValueChange = { storeName = it },
-                    label = { Text("Mağaza Adı") },
-                    leadingIcon = { Icon(Icons.Rounded.Store, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = invoiceNumber,
-                    onValueChange = { invoiceNumber = it },
-                    label = { Text("Fatura No") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            AdaptivePair(
+                first = { mod ->
+                    OutlinedTextField(
+                        value = storeName,
+                        onValueChange = { storeName = it },
+                        label = { Text("Mağaza Adı") },
+                        leadingIcon = { Icon(Icons.Rounded.Store, contentDescription = null) },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                second = { mod ->
+                    OutlinedTextField(
+                        value = invoiceNumber,
+                        onValueChange = { invoiceNumber = it },
+                        label = { Text("Fatura No") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                }
+            )
 
             OutlinedTextField(
                 value = serialNumber,
@@ -801,51 +856,58 @@ fun WarrantyFormScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = barcode,
-                    onValueChange = { barcode = it },
-                    label = { Text("Barkod (İsteğe Bağlı)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = onOpenBarcodeScanner,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .height(54.dp)
-                        .testTag("warranty_scan_barcode_button")
-                ) {
-                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Barkod Tara")
-                    Spacer(Modifier.width(6.dp))
-                    Text("Barkod Tara")
+            AdaptiveFieldWithAccessory(
+                field = { mod ->
+                    OutlinedTextField(
+                        value = barcode,
+                        onValueChange = { barcode = it },
+                        label = { Text("Barkod (İsteğe Bağlı)") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                accessory = { mod ->
+                    Button(
+                        onClick = onOpenBarcodeScanner,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = mod
+                            .heightIn(min = 52.dp)
+                            .testTag("warranty_scan_barcode_button")
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Barkod Tara")
+                        Spacer(Modifier.width(6.dp))
+                        Text("Barkod Tara", textAlign = TextAlign.Center)
+                    }
                 }
-            }
+            )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = {
-                        productPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ürün Fotoğrafı")
+            AdaptivePair(
+                minSideBySideWidth = 310.dp,
+                maxFontScaleForSideBySide = 1.3f,
+                matchRowHeight = true,
+                first = { mod ->
+                    OutlinedButton(
+                        onClick = {
+                            productPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ürün Fotoğrafı", textAlign = TextAlign.Center, maxLines = 2)
+                    }
+                },
+                second = { mod ->
+                    OutlinedButton(
+                        onClick = { launchCameraForProduct() },
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fotoğraf Çek", textAlign = TextAlign.Center, maxLines = 2)
+                    }
                 }
-                OutlinedButton(
-                    onClick = { launchCameraForProduct() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fotoğraf Çek")
-                }
-            }
+            )
 
             if (productImageUri.isNotBlank()) {
                 AsyncImage(
@@ -863,11 +925,16 @@ fun WarrantyFormScreen(
                 onClick = {
                     invoiceDocumentPicker.launch(arrayOf("image/*", "application/pdf"))
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (invoiceUri.isBlank()) "Fatura Fotoğrafı veya PDF Ekle" else "Fatura Eklendi (Değiştir)")
+                Text(
+                    text = if (invoiceUri.isBlank()) "Fatura Fotoğrafı veya PDF Ekle" else "Fatura Eklendi (Değiştir)",
+                    textAlign = TextAlign.Center
+                )
             }
 
             OutlinedTextField(
@@ -911,15 +978,19 @@ fun WarrantyFormScreen(
                 },
                 enabled = productName.isNotBlank() && !isBusy,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("save_warranty_button")
             ) {
                 if (isBusy) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Text(if (existing == null) "Garantiyi Kaydet" else "Değişiklikleri Kaydet")
+                    Text(
+                        text = if (existing == null) "Garantiyi Kaydet" else "Değişiklikleri Kaydet",
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
@@ -936,21 +1007,5 @@ fun WarrantyFormScreen(
 
 @Composable
 internal fun DetailKeyValue(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1.3f)
-        )
-    }
+    ResponsiveKeyValue(label = label, value = value)
 }

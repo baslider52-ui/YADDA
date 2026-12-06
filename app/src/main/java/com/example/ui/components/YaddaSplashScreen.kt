@@ -83,18 +83,24 @@ fun YaddaSplashScreen(
         }
 
         val textMeasurer = rememberTextMeasurer()
-        val measuredWordWidthPx = remember(wordStyle) {
+        val measuredWordWidthPx = remember(wordStyle, density.fontScale) {
             textMeasurer.measure(text = "YADDA", style = wordStyle).size.width.toFloat()
         }
 
         val symbolSizePx = with(density) { symbolSize.toPx() }
         val gapPx = with(density) { gap.toPx() }
         val slideExtraPx = with(density) { 14.dp.toPx() }
+        val availableWidthPx = with(density) { (maxWidth - 32.dp).toPx().coerceAtLeast(1f) }
+        val totalLockupWidthPx = symbolSizePx + gapPx + measuredWordWidthPx
+        val lockupScale = (availableWidthPx / totalLockupWidthPx).coerceIn(0.45f, 1f)
 
         val r = revealProgress.value
-        val symbolScale = 1.22f - 0.22f * r
-        val finalSymbolOffsetX = -(gapPx + measuredWordWidthPx) / 2f
-        val finalWordOffsetX = (symbolSizePx + gapPx) / 2f
+        val symbolScale = (1.22f - 0.22f * r) * lockupScale
+        val scaledGapPx = gapPx * lockupScale
+        val scaledSymbolPx = symbolSizePx * lockupScale
+        val scaledWordWidthPx = measuredWordWidthPx * lockupScale
+        val finalSymbolOffsetX = -(scaledGapPx + scaledWordWidthPx) / 2f
+        val finalWordOffsetX = (scaledSymbolPx + scaledGapPx) / 2f
 
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -120,7 +126,9 @@ fun YaddaSplashScreen(
                 softWrap = false,
                 modifier = Modifier.graphicsLayer {
                     alpha = r
-                    translationX = finalWordOffsetX + (1f - r) * slideExtraPx
+                    scaleX = lockupScale
+                    scaleY = lockupScale
+                    translationX = finalWordOffsetX + (1f - r) * slideExtraPx * lockupScale
                 }
             )
         }

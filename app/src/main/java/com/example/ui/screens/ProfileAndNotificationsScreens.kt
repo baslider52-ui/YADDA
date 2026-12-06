@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +73,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
@@ -80,6 +85,7 @@ import com.example.data.model.ThemePreference
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.ResponsiveChipGroup
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TamiraTimePickerDialog
 import com.example.ui.components.YaddaHandLoader
@@ -100,9 +106,16 @@ fun NotificationsScreen(
     val semanticColors = LocalTamiraColors.current
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text("Bildirimler") },
+                title = {
+                    Text(
+                        text = "Bildirimler",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -131,7 +144,8 @@ fun NotificationsScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
-                            .padding(32.dp),
+                            .verticalScroll(rememberScrollState())
+                            .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -142,12 +156,17 @@ fun NotificationsScreen(
                             modifier = Modifier.size(56.dp)
                         )
                         Spacer(Modifier.height(12.dp))
-                        Text("Bildirim Kutunuz Boş", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = "Bildirim Kutunuz Boş",
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center
+                        )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = "Garanti bitişleri, abonelik ödemeleri ve son kullanma uyarıları burada listelenecek.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 } else {
@@ -183,10 +202,17 @@ fun NotificationsScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(item.title, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                             StatusPill(
                                                 label = NotificationCategory.fromRaw(item.category).label,
                                                 textColor = MaterialTheme.colorScheme.primary,
@@ -319,16 +345,25 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(displayName, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = profile?.email?.takeIf { it.isNotBlank() } ?: "Google Hesabı Bağlı",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Saat Dilimi: ${profile?.timezone ?: "Europe/Istanbul"}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(
@@ -349,7 +384,7 @@ fun ProfileScreen(
                 Text("Görünüm ve Para Birimi", style = MaterialTheme.typography.titleMedium)
 
                 Text("Tema Seçimi", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResponsiveChipGroup {
                     ThemePreference.entries.forEach { mode ->
                         FilterChip(
                             selected = themeMode == mode,
@@ -363,7 +398,7 @@ fun ProfileScreen(
                 }
 
                 Text("Varsayılan Para Birimi", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResponsiveChipGroup {
                     CurrencyCode.entries.forEach { code ->
                         FilterChip(
                             selected = currency == code,
@@ -457,23 +492,28 @@ fun ProfileScreen(
                 OutlinedButton(
                     onClick = onExportData,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .testTag("export_data_button")
                 ) {
                     Icon(Icons.Rounded.FileDownload, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Verileri Dışa Aktar (JSON)")
+                    Text("Verileri Dışa Aktar (JSON)", textAlign = TextAlign.Center)
                 }
 
                 OutlinedButton(
                     onClick = { showPrivacyDialog = true },
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Rounded.Security, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Gizlilik ve Güvenlik")
+                    Text("Gizlilik ve Güvenlik", textAlign = TextAlign.Center)
                 }
             }
         }
@@ -501,9 +541,10 @@ fun ProfileScreen(
                     },
                     enabled = updateState !is UpdateUiState.Checking,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("check_updates_button")
                 ) {
                     if (updateState is UpdateUiState.Checking) {
@@ -511,7 +552,7 @@ fun ProfileScreen(
                     } else {
                         Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Güncellemeleri Kontrol Et")
+                        Text("Güncellemeleri Kontrol Et", textAlign = TextAlign.Center)
                     }
                 }
 
@@ -522,9 +563,11 @@ fun ProfileScreen(
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         }
                     },
-                    modifier = Modifier.align(Alignment.End)
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = 44.dp)
                 ) {
-                    Text("GitHub Sayfasını Aç")
+                    Text("GitHub Sayfasını Aç", textAlign = TextAlign.Center)
                 }
             }
         }
@@ -533,14 +576,15 @@ fun ProfileScreen(
         OutlinedButton(
             onClick = onSignOut,
             shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 48.dp)
                 .testTag("sign_out_button")
         ) {
             Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Güvenli Çıkış Yap")
+            Text("Güvenli Çıkış Yap", textAlign = TextAlign.Center)
         }
 
         TextButton(
@@ -548,11 +592,12 @@ fun ProfileScreen(
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .testTag("delete_account_button")
         ) {
             Icon(Icons.Rounded.DeleteForever, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Hesabımı Kalıcı Olarak Sil")
+            Text("Hesabımı Kalıcı Olarak Sil", textAlign = TextAlign.Center)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -564,13 +609,20 @@ fun ProfileScreen(
             onDismissRequest = { showEditNameDialog = false },
             title = { Text("Profili Düzenle") },
             text = {
-                OutlinedTextField(
-                    value = tempName,
-                    onValueChange = { tempName = it },
-                    label = { Text("Ad Soyad") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                ) {
+                    OutlinedTextField(
+                        value = tempName,
+                        onValueChange = { tempName = it },
+                        label = { Text("Ad Soyad") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -580,11 +632,15 @@ fun ProfileScreen(
                             pushSettingsUpdate(newName = displayName)
                             showEditNameDialog = false
                         }
-                    }
-                ) { Text("Kaydet") }
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) { Text("Kaydet", textAlign = TextAlign.Center) }
             },
             dismissButton = {
-                TextButton(onClick = { showEditNameDialog = false }) { Text("İptal") }
+                TextButton(
+                    onClick = { showEditNameDialog = false },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) { Text("İptal", textAlign = TextAlign.Center) }
             }
         )
     }
@@ -607,12 +663,17 @@ fun ProfileScreen(
             onDismissRequest = { showPrivacyDialog = false },
             title = { Text("Gizlilik ve Güvenlik") },
             text = {
-                Text(
-                    "Tüm garanti, abonelik, ürün ve bildirim kayıtlarınız yalnızca Google hesabınıza özel Firestore koleksiyonunda saklanır. Güvenlik kuralları gereği başka hiçbir kullanıcı kayıtlarınızı okuyamaz veya değiştiremez."
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Tüm garanti, abonelik, ürün ve bildirim kayıtlarınız yalnızca Google hesabınıza özel Firestore koleksiyonunda saklanır. Güvenlik kuralları gereği başka hiçbir kullanıcı kayıtlarınızı okuyamaz veya değiştiremez."
+                    )
+                }
             },
             confirmButton = {
-                TextButton(onClick = { showPrivacyDialog = false }) { Text("Tamam") }
+                TextButton(
+                    onClick = { showPrivacyDialog = false },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) { Text("Tamam", textAlign = TextAlign.Center) }
             }
         )
     }
@@ -678,7 +739,12 @@ fun UpdateAvailableDialog(
         icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
         title = { Text("Yeni Sürüm Mevcut: ${release.versionName}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (release.releaseDate.isNotBlank()) {
                     Text(
                         text = "Yayın Tarihi: ${release.releaseDate}",
@@ -708,20 +774,30 @@ fun UpdateAvailableDialog(
         confirmButton = {
             when (updateState) {
                 is UpdateUiState.Available -> {
-                    Button(onClick = { onStartDownload(release) }) {
+                    Button(
+                        onClick = { onStartDownload(release) },
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Güncelle")
+                        Text("Güncelle", textAlign = TextAlign.Center)
                     }
                 }
                 is UpdateUiState.Downloading -> {
-                    Button(onClick = {}, enabled = false) {
-                        Text("İndiriliyor...")
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
+                        Text("İndiriliyor...", textAlign = TextAlign.Center)
                     }
                 }
                 is UpdateUiState.ReadyToInstall -> {
-                    Button(onClick = { onInstallApk(updateState.apkFile) }) {
-                        Text("Kurulumu Başlat")
+                    Button(
+                        onClick = { onInstallApk(updateState.apkFile) },
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
+                        Text("Kurulumu Başlat", textAlign = TextAlign.Center)
                     }
                 }
                 else -> {}
@@ -729,8 +805,11 @@ fun UpdateAvailableDialog(
         },
         dismissButton = {
             if (updateState !is UpdateUiState.Downloading) {
-                TextButton(onClick = { onRemindLater(release.tagName) }) {
-                    Text("Daha Sonra Hatırlat")
+                TextButton(
+                    onClick = { onRemindLater(release.tagName) },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("Daha Sonra Hatırlat", textAlign = TextAlign.Center)
                 }
             }
         }

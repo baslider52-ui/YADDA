@@ -22,16 +22,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -82,6 +85,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -192,67 +196,79 @@ private fun CameraPermissionRationalePanel(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF1A2942)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.CameraAlt,
-                contentDescription = null,
-                tint = Color(0xFF72D5E5),
-                modifier = Modifier.size(34.dp)
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "Barkod okutmak için kamera izni gerekli",
-            style = MaterialTheme.typography.titleLarge,
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "YADDA ürün barkodunu (EAN-13, EAN-8, UPC, Code 128 veya QR) otomatik taramak için yalnızca tarama sırasında kamerayı kullanır.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.78f),
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = onRequestPermission,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .height(50.dp)
-                .testTag("grant_camera_permission_button")
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Kamera İzni Ver")
-        }
-        if (permissionRequestedOnce) {
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onOpenSettings) {
-                Text("Uygulama Ayarlarını Aç", color = Color(0xFF72D5E5))
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1A2942)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CameraAlt,
+                    contentDescription = null,
+                    tint = Color(0xFF72D5E5),
+                    modifier = Modifier.size(34.dp)
+                )
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = onDismiss,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-        ) {
-            Text("İptal / Elle Gir", color = Color.White)
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "Barkod okutmak için kamera izni gerekli",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "YADDA ürün barkodunu (EAN-13, EAN-8, UPC, Code 128 veya QR) otomatik taramak için yalnızca tarama sırasında kamerayı kullanır.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.78f),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = onRequestPermission,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("grant_camera_permission_button")
+            ) {
+                Text("Kamera İzni Ver", textAlign = TextAlign.Center)
+            }
+            if (permissionRequestedOnce) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("Uygulama Ayarlarını Aç", color = Color(0xFF72D5E5), textAlign = TextAlign.Center)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("İptal / Elle Gir", color = Color.White, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -368,7 +384,7 @@ private fun LiveBarcodeCameraView(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -381,16 +397,23 @@ private fun LiveBarcodeCameraView(
                 Icon(Icons.Rounded.Close, contentDescription = "İptal", tint = Color.White)
             }
 
-            Surface(
-                color = Color.Black.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(999.dp)
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Barkod Tarayıcı",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                )
+                Surface(
+                    color = Color.Black.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "Barkod Tarayıcı",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             IconButton(
@@ -414,6 +437,7 @@ private fun LiveBarcodeCameraView(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .widthIn(max = 600.dp)
                 .fillMaxWidth()
         ) {
             Column(
@@ -438,12 +462,14 @@ private fun LiveBarcodeCameraView(
                     Text(
                         text = "Barkodu veya QR kodu çerçevenin içine tut",
                         style = MaterialTheme.typography.titleSmall,
-                        color = Color.White
+                        color = Color.White,
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = "Otomatik algılanır (EAN-13, EAN-8, UPC, Code 128, QR)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = Color.White.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -470,229 +496,263 @@ private fun BarcodeResultPanel(
         notes = found?.packageSizeNote?.takeIf { it.isNotBlank() }?.let { "Ambalaj: $it" }.orEmpty()
     )
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Barkod Algılandı", style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = "Kapat")
-            }
-        }
-
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = semanticColors.success
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = state.barcode,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                StatusPill(
-                    label = "Format: ${state.formatLabel}",
-                    textColor = MaterialTheme.colorScheme.primary,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                Text(
+                    text = "Barkod Algılandı",
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Kapat")
+                }
             }
-        }
 
-        if (state.duplicateMatch.hasDuplicate) {
-            Surface(
-                color = semanticColors.warningContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
+                            imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = semanticColors.warning
+                            tint = semanticColors.success
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Bu barkod daha önce kaydedilmiş (${state.duplicateMatch.totalCount})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = semanticColors.warning
+                            text = state.barcode,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    state.duplicateMatch.matchingProducts.forEach { prod ->
-                        Text("• Son Kullanma: ${prod.name}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    state.duplicateMatch.matchingWarranties.forEach { war ->
-                        Text("• Garanti: ${war.productName}", style = MaterialTheme.typography.bodySmall)
-                    }
+                    StatusPill(
+                        label = "Format: ${state.formatLabel}",
+                        textColor = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
                 }
             }
-        }
 
-        when (val lookup = state.lookup) {
-            is BarcodeLookupResult.Found -> {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            if (state.duplicateMatch.hasDuplicate) {
+                Surface(
+                    color = semanticColors.warningContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (lookup.imageUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = lookup.imageUrl,
-                                contentDescription = lookup.productName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = semanticColors.warning
                             )
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(lookup.productName, style = MaterialTheme.typography.titleMedium)
-                            if (lookup.brand.isNotBlank()) {
-                                Text("Marka: ${lookup.brand}", style = MaterialTheme.typography.bodySmall)
-                            }
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Önerilen kategori: ${lookup.suggestedCategory}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                text = "Bu barkod daha önce kaydedilmiş (${state.duplicateMatch.totalCount})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = semanticColors.warning,
+                                modifier = Modifier.weight(1f)
                             )
-                            if (lookup.packageSizeNote.isNotBlank()) {
-                                Text(
-                                    text = "Ambalaj: ${lookup.packageSizeNote}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        }
+                        state.duplicateMatch.matchingProducts.forEach { prod ->
+                            Text("• Son Kullanma: ${prod.name}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        state.duplicateMatch.matchingWarranties.forEach { war ->
+                            Text("• Garanti: ${war.productName}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             }
 
-            is BarcodeLookupResult.NotFound -> {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Ürün adı açık ürün veritabanında bulunamadı. Barkod numarası korundu; bilgileri formda elle tamamlayabilirsin.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(14.dp)
-                    )
+            when (val lookup = state.lookup) {
+                is BarcodeLookupResult.Found -> {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (lookup.imageUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = lookup.imageUrl,
+                                    contentDescription = lookup.productName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(lookup.productName, style = MaterialTheme.typography.titleMedium)
+                                if (lookup.brand.isNotBlank()) {
+                                    Text("Marka: ${lookup.brand}", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(
+                                    text = "Önerilen kategori: ${lookup.suggestedCategory}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (lookup.packageSizeNote.isNotBlank()) {
+                                    Text(
+                                        text = "Ambalaj: ${lookup.packageSizeNote}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is BarcodeLookupResult.NotFound -> {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Ürün adı açık ürün veritabanında bulunamadı. Barkod numarası korundu; bilgileri formda elle tamamlayabilirsin.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+
+                is BarcodeLookupResult.Error -> {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = lookup.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
                 }
             }
 
-            is BarcodeLookupResult.Error -> {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = lookup.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(14.dp)
-                    )
+            Spacer(Modifier.height(4.dp))
+
+            when (targetScope) {
+                BarcodeTargetScope.WARRANTY_FORM -> {
+                    Button(
+                        onClick = { onApplyToTarget(prefill, BarcodeTargetScope.WARRANTY_FORM) },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("barcode_apply_warranty_button")
+                    ) {
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Garanti Formuna Uygula", textAlign = TextAlign.Center)
+                    }
+                }
+
+                BarcodeTargetScope.EXPIRY_FORM -> {
+                    Button(
+                        onClick = { onApplyToTarget(prefill, BarcodeTargetScope.EXPIRY_FORM) },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("barcode_apply_expiry_button")
+                    ) {
+                        Icon(Icons.Rounded.Inventory2, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Son Kullanma Formuna Uygula", textAlign = TextAlign.Center)
+                    }
+                }
+
+                BarcodeTargetScope.DASHBOARD -> {
+                    Text("Bu barkodu nereye eklemek istersin?", style = MaterialTheme.typography.titleSmall)
+                    Button(
+                        onClick = { onApplyToTarget(prefill, BarcodeTargetScope.EXPIRY_FORM) },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("barcode_route_expiry_button")
+                    ) {
+                        Icon(Icons.Rounded.Inventory2, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Son Kullanma Takibine Ekle", textAlign = TextAlign.Center)
+                    }
+                    OutlinedButton(
+                        onClick = { onApplyToTarget(prefill, BarcodeTargetScope.WARRANTY_FORM) },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("barcode_route_warranty_button")
+                    ) {
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Garantiye Ekle", textAlign = TextAlign.Center)
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.height(4.dp))
-
-        when (targetScope) {
-            BarcodeTargetScope.WARRANTY_FORM -> {
-                Button(
-                    onClick = { onApplyToTarget(prefill, BarcodeTargetScope.WARRANTY_FORM) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("barcode_apply_warranty_button")
-                ) {
-                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Garanti Formuna Uygula")
-                }
+            TextButton(
+                onClick = onRetryScan,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Tekrar Tara", textAlign = TextAlign.Center)
             }
-
-            BarcodeTargetScope.EXPIRY_FORM -> {
-                Button(
-                    onClick = { onApplyToTarget(prefill, BarcodeTargetScope.EXPIRY_FORM) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("barcode_apply_expiry_button")
-                ) {
-                    Icon(Icons.Rounded.Inventory2, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Son Kullanma Formuna Uygula")
-                }
-            }
-
-            BarcodeTargetScope.DASHBOARD -> {
-                Text("Bu barkodu nereye eklemek istersin?", style = MaterialTheme.typography.titleSmall)
-                Button(
-                    onClick = { onApplyToTarget(prefill, BarcodeTargetScope.EXPIRY_FORM) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("barcode_route_expiry_button")
-                ) {
-                    Icon(Icons.Rounded.Inventory2, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Son Kullanma Takibine Ekle")
-                }
-                OutlinedButton(
-                    onClick = { onApplyToTarget(prefill, BarcodeTargetScope.WARRANTY_FORM) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("barcode_route_warranty_button")
-                ) {
-                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Garantiye Ekle")
-                }
-            }
-        }
-
-        TextButton(
-            onClick = onRetryScan,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Tekrar Tara")
         }
     }
 }

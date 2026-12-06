@@ -9,16 +9,21 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +88,7 @@ fun StatusPill(
             fontWeight = FontWeight.SemiBold,
             color = textColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
@@ -157,9 +164,11 @@ fun EmptyStatePanel(
 ) {
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 96.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Image(
             painter = painterResource(id = drawableRes),
@@ -167,7 +176,7 @@ fun EmptyStatePanel(
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxWidth(0.75f)
-                .height(170.dp)
+                .heightIn(min = 120.dp, max = 170.dp)
                 .clip(RoundedCornerShape(20.dp))
         )
         Spacer(Modifier.height(16.dp))
@@ -187,11 +196,12 @@ fun EmptyStatePanel(
         Spacer(Modifier.height(18.dp))
         Button(
             onClick = onAction,
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.heightIn(min = 48.dp)
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(actionLabel)
+            Text(actionLabel, textAlign = TextAlign.Center)
         }
     }
 }
@@ -244,7 +254,9 @@ fun TamiraTimePickerDialog(
         title = { Text("Bildirim Saati") },
         text = {
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 contentAlignment = Alignment.Center
             ) {
                 TimePicker(state = state)
@@ -277,7 +289,11 @@ fun ConfirmDeleteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(message) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(message)
+            }
+        },
         confirmButton = {
             Button(
                 onClick = {
@@ -287,14 +303,18 @@ fun ConfirmDeleteDialog(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
-                )
+                ),
+                modifier = Modifier.heightIn(min = 44.dp)
             ) {
-                Text(confirmLabel)
+                Text(confirmLabel, textAlign = TextAlign.Center)
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Vazgeç")
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) {
+                Text("Vazgeç", textAlign = TextAlign.Center)
             }
         }
     )
@@ -317,6 +337,8 @@ fun CategorySpendingDonutChart(
     )
     val total = slices.sumOf { it.second }.coerceAtLeast(0.01)
 
+    val fontScale = LocalDensity.current.fontScale
+
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -330,67 +352,93 @@ fun CategorySpendingDonutChart(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(14.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Canvas(modifier = Modifier.size(116.dp)) {
-                    val strokeWidth = 22.dp.toPx()
-                    val diameter = size.minDimension - strokeWidth
-                    val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
-                    val arcSize = Size(diameter, diameter)
-                    var startAngle = -90f
-                    slices.forEachIndexed { index, (_, amount) ->
-                        val sweep = ((amount / total) * 360.0).toFloat()
-                        drawArc(
-                            color = palette[index % palette.size],
-                            startAngle = startAngle,
-                            sweepAngle = (sweep - 2f).coerceAtLeast(2f),
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-                        )
-                        startAngle += sweep
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackVertically = maxWidth < 330.dp || fontScale > 1.25f
+
+                @Composable
+                fun DonutCanvas(canvasModifier: Modifier) {
+                    Canvas(modifier = canvasModifier) {
+                        val strokeWidth = 22.dp.toPx()
+                        val diameter = size.minDimension - strokeWidth
+                        val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+                        val arcSize = Size(diameter, diameter)
+                        var startAngle = -90f
+                        slices.forEachIndexed { index, (_, amount) ->
+                            val sweep = ((amount / total) * 360.0).toFloat()
+                            drawArc(
+                                color = palette[index % palette.size],
+                                startAngle = startAngle,
+                                sweepAngle = (sweep - 2f).coerceAtLeast(2f),
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                            )
+                            startAngle += sweep
+                        }
                     }
                 }
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    slices.forEachIndexed { index, (cat, amount) ->
-                        val pct = ((amount / total) * 100).toInt()
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                @Composable
+                fun LegendColumn(legendModifier: Modifier) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = legendModifier
+                    ) {
+                        slices.forEachIndexed { index, (cat, amount) ->
+                            val pct = ((amount / total) * 100).toInt()
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(palette[index % palette.size])
-                                )
-                                Spacer(Modifier.width(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(palette[index % palette.size])
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "$cat (%$pct)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
-                                    text = "$cat (%$pct)",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = DateUtils.formatCurrency(amount, currencyCode),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = JetBrainsMonoFamily,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false
                                 )
                             }
-                            Text(
-                                text = DateUtils.formatCurrency(amount, currencyCode),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = JetBrainsMonoFamily
-                            )
                         }
+                    }
+                }
+
+                if (stackVertically) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        DonutCanvas(Modifier.size(116.dp))
+                        LegendColumn(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        DonutCanvas(Modifier.size(116.dp))
+                        LegendColumn(Modifier.weight(1f))
                     }
                 }
             }

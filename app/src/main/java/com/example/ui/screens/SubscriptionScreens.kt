@@ -2,16 +2,19 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,9 +55,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -62,7 +62,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,9 +69,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -84,10 +85,14 @@ import com.example.data.model.SubscriptionItem
 import com.example.data.model.SubscriptionStatus
 import com.example.data.model.TamiraCategories
 import com.example.data.model.UiState
+import com.example.ui.components.AdaptiveFieldWithAccessory
+import com.example.ui.components.AdaptivePair
 import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.CategorySpendingDonutChart
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ResponsiveChipGroup
+import com.example.ui.components.ResponsiveSegmentedTabs
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TamiraDatePickerDialog
 import com.example.ui.components.YaddaHandLoader
@@ -106,6 +111,7 @@ fun SubscriptionListScreen(
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Aktif, 1=Yaklaşan, 2=İptal
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddSubscription,
@@ -123,43 +129,58 @@ fun SubscriptionListScreen(
                 .padding(innerPadding)
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Abonelik Dedektifi",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    FilledTonalButton(
-                        onClick = onOpenAiAutoFill,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Yapay Zekâ")
+                val fontScale = LocalDensity.current.fontScale
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackHeader = maxWidth < 330.dp || fontScale > 1.3f
+                    if (stackHeader) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Abonelik Dedektifi",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            FilledTonalButton(
+                                onClick = onOpenAiAutoFill,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Yapay Zekâ", textAlign = TextAlign.Center)
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Abonelik Dedektifi",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilledTonalButton(
+                                onClick = onOpenAiAutoFill,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Yapay Zekâ")
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(0, 3)
-                    ) { Text("Aktif") }
-                    SegmentedButton(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(1, 3)
-                    ) { Text("Yaklaşan") }
-                    SegmentedButton(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        shape = SegmentedButtonDefaults.itemShape(2, 3)
-                    ) { Text("İptal") }
-                }
+                ResponsiveSegmentedTabs(
+                    options = listOf("Aktif", "Yaklaşan", "İptal"),
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
             }
 
             when (subscriptionsState) {
@@ -245,23 +266,29 @@ fun SubscriptionListScreen(
                         ) {
                             if (activeSubs.isNotEmpty()) {
                                 item {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        CostSummaryCard(
-                                            title = "Aylık Toplam",
-                                            totals = monthlyTotals,
-                                            fallbackCurrency = defaultCurrency,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        CostSummaryCard(
-                                            title = "Yıllık Toplam",
-                                            totals = yearlyTotals,
-                                            fallbackCurrency = defaultCurrency,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
+                                    AdaptivePair(
+                                        horizontalSpacing = 10.dp,
+                                        verticalSpacing = 10.dp,
+                                        minSideBySideWidth = 280.dp,
+                                        maxFontScaleForSideBySide = 1.35f,
+                                        matchRowHeight = true,
+                                        first = { mod ->
+                                            CostSummaryCard(
+                                                title = "Aylık Toplam",
+                                                totals = monthlyTotals,
+                                                fallbackCurrency = defaultCurrency,
+                                                modifier = mod
+                                            )
+                                        },
+                                        second = { mod ->
+                                            CostSummaryCard(
+                                                title = "Yıllık Toplam",
+                                                totals = yearlyTotals,
+                                                fallbackCurrency = defaultCurrency,
+                                                modifier = mod
+                                            )
+                                        }
+                                    )
                                 }
                                 if (categorySlices.isNotEmpty() && selectedTab == 0) {
                                     item {
@@ -370,48 +397,90 @@ private fun SubscriptionCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ProviderBadge(iconKey = item.iconKey, name = item.name)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${freq.label} • ${item.category}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = DateUtils.formatCurrency(item.amount, item.currency),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold
-                    )
-                    StatusPill(
-                        label = if (isActive) DateUtils.formatDaysRemainingTr(days) else "İptal Edildi",
-                        textColor = pillColor,
-                        containerColor = pillContainer
-                    )
-                }
-            }
-
-            if (isActive && days <= 3L) {
-                Spacer(Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = onConfirmPayment,
-                    shape = RoundedCornerShape(12.dp),
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            val stackAmountAndPill = maxWidth < 310.dp || fontScale > 1.35f
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ödemeyi Onayla (${DateUtils.formatShortDateTr(item.nextPaymentDateMillis)})")
+                    ProviderBadge(iconKey = item.iconKey, name = item.name)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${freq.label} • ${item.category}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!stackAmountAndPill) {
+                        Spacer(Modifier.width(10.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = DateUtils.formatCurrency(item.amount, item.currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            StatusPill(
+                                label = if (isActive) DateUtils.formatDaysRemainingTr(days) else "İptal Edildi",
+                                textColor = pillColor,
+                                containerColor = pillContainer
+                            )
+                        }
+                    }
+                }
+
+                if (stackAmountAndPill) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = DateUtils.formatCurrency(item.amount, item.currency),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(
+                            label = if (isActive) DateUtils.formatDaysRemainingTr(days) else "İptal Edildi",
+                            textColor = pillColor,
+                            containerColor = pillContainer
+                        )
+                    }
+                }
+
+                if (isActive && days <= 3L) {
+                    Spacer(Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = onConfirmPayment,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Ödemeyi Onayla (${DateUtils.formatShortDateTr(item.nextPaymentDateMillis)})",
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -458,9 +527,10 @@ fun SubscriptionDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text("Abonelik Detayı") },
+                title = { Text("Abonelik Detayı", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -505,9 +575,12 @@ fun SubscriptionDetailScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         ProviderBadge(iconKey = item.iconKey, name = item.name, sizeDp = 52)
-                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.name, style = MaterialTheme.typography.headlineSmall)
                             Text(
@@ -558,30 +631,37 @@ fun SubscriptionDetailScreen(
                 Button(
                     onClick = onConfirmPayment,
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("confirm_subscription_payment_button")
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Ödeme Yapıldı Olarak Onayla")
+                    Text("Ödeme Yapıldı Olarak Onayla", textAlign = TextAlign.Center)
                 }
             }
 
             OutlinedButton(
                 onClick = onToggleStatus,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 colors = if (isActive) ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 else ButtonDefaults.outlinedButtonColors(),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(
                     imageVector = if (isActive) Icons.Rounded.Cancel else Icons.Rounded.Restore,
                     contentDescription = null
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(if (isActive) "Aboneliği İptal Et" else "Aboneliği Yeniden Etkinleştir")
+                Text(
+                    text = if (isActive) "Aboneliği İptal Et" else "Aboneliği Yeniden Etkinleştir",
+                    textAlign = TextAlign.Center
+                )
             }
 
             if (item.paymentHistory.isNotEmpty()) {
@@ -595,7 +675,7 @@ fun SubscriptionDetailScreen(
                             val parts = entry.split("|")
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     text = parts.getOrElse(3) { entry },
@@ -676,9 +756,16 @@ fun SubscriptionFormScreen(
     var pickingTrialDate by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
-                title = { Text(if (existing == null) "Abonelik Ekle" else "Aboneliği Düzenle") },
+                title = {
+                    Text(
+                        text = if (existing == null) "Abonelik Ekle" else "Aboneliği Düzenle",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
@@ -691,6 +778,7 @@ fun SubscriptionFormScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -702,10 +790,7 @@ fun SubscriptionFormScreen(
                     testTag = "subscription_ai_autofill_button"
                 )
                 Text("Hızlı Hizmet Seçimi", style = MaterialTheme.typography.titleSmall)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
+                ResponsiveChipGroup {
                     TamiraCategories.subscriptionPresets.forEach { (presetName, presetProvider, presetKey) ->
                         FilterChip(
                             selected = iconKey == presetKey && name == presetName,
@@ -732,53 +817,53 @@ fun SubscriptionFormScreen(
                     .testTag("subscription_name_input")
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = provider,
-                    onValueChange = { provider = it },
-                    label = { Text("Hizmet Sağlayıcı") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = planName,
-                    onValueChange = { planName = it },
-                    label = { Text("Plan (Opsiyonel)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            AdaptivePair(
+                first = { mod ->
+                    OutlinedTextField(
+                        value = provider,
+                        onValueChange = { provider = it },
+                        label = { Text("Hizmet Sağlayıcı") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                },
+                second = { mod ->
+                    OutlinedTextField(
+                        value = planName,
+                        onValueChange = { planName = it },
+                        label = { Text("Plan (Opsiyonel)") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                }
+            )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = { Text("Ücret *") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subscription_amount_input")
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CurrencyCode.entries.forEach { c ->
-                        FilterChip(
-                            selected = currency == c.code,
-                            onClick = { currency = c.code },
-                            label = { Text(c.symbol) }
-                        )
+            AdaptiveFieldWithAccessory(
+                field = { mod ->
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it },
+                        label = { Text("Ücret *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = mod.testTag("subscription_amount_input")
+                    )
+                },
+                accessory = { mod ->
+                    ResponsiveChipGroup(horizontalSpacing = 6.dp, modifier = mod) {
+                        CurrencyCode.entries.forEach { c ->
+                            FilterChip(
+                                selected = currency == c.code,
+                                onClick = { currency = c.code },
+                                label = { Text(c.symbol) }
+                            )
+                        }
                     }
                 }
-            }
+            )
 
             Text("Ödeme Sıklığı", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
+            ResponsiveChipGroup {
                 SubscriptionFrequency.entries.forEach { f ->
                     FilterChip(
                         selected = frequency == f,
@@ -811,48 +896,65 @@ fun SubscriptionFormScreen(
             OutlinedButton(
                 onClick = { pickingLastDate = true },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (lastPaymentMillis > 0L) "Son Ödeme: ${DateUtils.formatDateTr(lastPaymentMillis)}"
-                    else "Son Ödeme Tarihi (İsteğe Bağlı)"
+                    text = if (lastPaymentMillis > 0L) "Son Ödeme: ${DateUtils.formatDateTr(lastPaymentMillis)}"
+                    else "Son Ödeme Tarihi (İsteğe Bağlı)",
+                    textAlign = TextAlign.Center
                 )
             }
 
             OutlinedButton(
                 onClick = { pickingNextDate = true },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Sonraki Ödeme Tarihi: ${DateUtils.formatDateTr(nextPaymentMillis)}")
+                Text(
+                    text = "Sonraki Ödeme Tarihi: ${DateUtils.formatDateTr(nextPaymentMillis)}",
+                    textAlign = TextAlign.Center
+                )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { pickingStartDate = true },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        if (startDateMillis > 0L) "Başlangıç: ${DateUtils.formatShortDateTr(startDateMillis)}"
-                        else "Başlangıç (Opsiyonel)"
-                    )
+            AdaptivePair(
+                minSideBySideWidth = 310.dp,
+                maxFontScaleForSideBySide = 1.3f,
+                matchRowHeight = true,
+                first = { mod ->
+                    OutlinedButton(
+                        onClick = { pickingStartDate = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = if (startDateMillis > 0L) "Başlangıç: ${DateUtils.formatShortDateTr(startDateMillis)}"
+                            else "Başlangıç (Opsiyonel)",
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                },
+                second = { mod ->
+                    OutlinedButton(
+                        onClick = { pickingTrialDate = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = if (trialEndDateMillis > 0L) "Deneme: ${DateUtils.formatShortDateTr(trialEndDateMillis)}"
+                            else "Deneme Bitişi",
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
-                OutlinedButton(
-                    onClick = { pickingTrialDate = true },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        if (trialEndDateMillis > 0L) "Deneme: ${DateUtils.formatShortDateTr(trialEndDateMillis)}"
-                        else "Deneme Bitişi"
-                    )
-                }
-            }
+            )
 
             OutlinedTextField(
                 value = paymentMethodLabel,
@@ -864,10 +966,7 @@ fun SubscriptionFormScreen(
             )
 
             Text("Kategori", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
+            ResponsiveChipGroup {
                 TamiraCategories.subscriptionCategories.forEach { cat ->
                     FilterChip(
                         selected = category == cat,
@@ -917,15 +1016,19 @@ fun SubscriptionFormScreen(
                 },
                 enabled = name.isNotBlank() && parsedAmount >= 0.0 && !isBusy,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("save_subscription_button")
             ) {
                 if (isBusy) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Text(if (existing == null) "Aboneliği Kaydet" else "Değişiklikleri Kaydet")
+                    Text(
+                        text = if (existing == null) "Aboneliği Kaydet" else "Değişiklikleri Kaydet",
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
