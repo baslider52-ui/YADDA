@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.tamira.kpxmrz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val appVersionCode = providers.gradleProperty("yaddaVersionCode").orNull?.toIntOrNull()
+      ?: System.getenv("YADDA_VERSION_CODE")?.toIntOrNull()
+      ?: 1
+    val appVersionName = providers.gradleProperty("yaddaVersionName").orNull?.takeIf { it.isNotBlank() }
+      ?: System.getenv("YADDA_VERSION_NAME")?.takeIf { it.isNotBlank() }
+      ?: "v.1.0.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -67,6 +73,11 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all { test ->
+        test.systemProperty(
+          "robolectric.dependency.repo.url",
+          System.getProperty("robolectric.dependency.repo.url")
+            ?: "https://maven-central.storage-download.googleapis.com/maven2/"
+        )
         test.testLogging {
           events("passed", "skipped", "failed")
           exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
@@ -100,10 +111,12 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
-  // implementation(libs.androidx.camera.camera2)
-  // implementation(libs.androidx.camera.core)
-  // implementation(libs.androidx.camera.lifecycle)
-  // implementation(libs.androidx.camera.view)
+  implementation(libs.androidx.camera.camera2)
+  implementation(libs.androidx.camera.core)
+  implementation(libs.androidx.camera.lifecycle)
+  implementation(libs.androidx.camera.view)
+  implementation(libs.androidx.camera.mlkit.vision)
+  implementation(libs.mlkit.barcode.scanning)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
@@ -121,15 +134,15 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
-  // implementation(libs.firebase.ai)
+  implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.auth)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
-  // implementation(libs.firebase.appcheck.recaptcha)
-  // implementation(libs.firebase.appcheck.debug)
+  implementation(libs.firebase.appcheck.recaptcha)
+  implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)

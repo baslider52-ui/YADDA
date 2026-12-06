@@ -31,6 +31,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.data.PreferencesStore
+import com.example.core.data.configureAppCheck
 import com.example.data.model.ThemePreference
 import com.example.data.remote.GitHubUpdateService
 import com.example.data.remote.TamiraRepository
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         deepLinkState = parseDeepLink(intent)
 

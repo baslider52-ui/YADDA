@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.core.util.YaddaVersion
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -199,16 +200,17 @@ class GitHubUpdateService {
 
     companion object {
         fun parseRelease(dto: GitHubReleaseDto): AppReleaseInfo {
-            val rawTag = dto.tagName.trim().removePrefix("v").removePrefix("V")
-            val plusSplit = rawTag.split("+")
-            val versionName = plusSplit[0].trim().ifEmpty { dto.name.ifEmpty { dto.tagName } }
-            val codeFromTag = plusSplit.getOrNull(1)?.toIntOrNull()
+            val trimmedTag = dto.tagName.trim()
+            val parsedSemVer = YaddaVersion.parseStrict(trimmedTag)
+            val versionName = parsedSemVer?.format()
+                ?: trimmedTag.ifEmpty { dto.name.trim() }
+            val codeFromTag = YaddaVersion.parseCodeSuffix(trimmedTag)
             val codeFromBody = Regex("versionCode\\s*[:=]\\s*(\\d+)", RegexOption.IGNORE_CASE)
                 .find(dto.body)
                 ?.groupValues
                 ?.getOrNull(1)
                 ?.toIntOrNull()
-            val versionCode = codeFromTag ?: codeFromBody ?: 0
+            val versionCode = codeFromTag ?: codeFromBody ?: parsedSemVer?.toVersionCode() ?: 0
             val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
 
             return AppReleaseInfo(
@@ -228,20 +230,11 @@ class GitHubUpdateService {
             remoteVersionCode: Int,
             localVersionName: String,
             localVersionCode: Int
-        ): Boolean {
-            if (remoteVersionCode > 0 && remoteVersionCode > localVersionCode) {
-                return true
-            }
-            val remoteParts = remoteVersionName.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-            val localParts = localVersionName.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-            val maxLen = maxOf(remoteParts.size, localParts.size)
-            for (i in 0 until maxLen) {
-                val r = remoteParts.getOrElse(i) { 0 }
-                val l = localParts.getOrElse(i) { 0 }
-                if (r > l) return true
-                if (r < l) return false
-            }
-            return false
-        }
+        ): Boolean = YaddaVersion.isNewer(
+            remoteVersionName = remoteVersionName,
+            localVersionName = localVersionName,
+            remoteVersionCode = remoteVersionCode,
+            localVersionCode = localVersionCode
+        )
     }
 }

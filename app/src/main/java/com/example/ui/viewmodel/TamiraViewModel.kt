@@ -1,11 +1,20 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.data.PreferencesStore
 import com.example.core.util.DateUtils
+import com.example.data.ai.AiExtractionDraft
+import com.example.data.ai.AiExtractionUiState
+import com.example.data.ai.AiInputKind
+import com.example.data.ai.AiRecordCategory
+import com.example.data.ai.DocumentAiExtractor
+import com.example.data.ai.DocumentAiExtractorPort
+import com.example.data.ai.FieldConfidence
+import com.example.data.ai.TurkishDocumentParser
 import com.example.data.model.AppNotificationItem
 import com.example.data.model.CurrencyCode
 import com.example.data.model.ExpiryProduct
@@ -21,8 +30,13 @@ import com.example.data.model.WarrantyItem
 import com.example.data.model.WarrantyStatus
 import com.example.data.remote.ApkDownloadState
 import com.example.data.remote.AppReleaseInfo
+import com.example.data.remote.BarcodeDuplicateMatch
+import com.example.data.remote.BarcodeLookupPort
+import com.example.data.remote.BarcodeLookupResult
+import com.example.data.remote.BarcodeProductLookupService
+import com.example.data.remote.BarcodeUtils
 import com.example.data.remote.GitHubUpdateService
-import com.example.data.remote.TamiraRepository
+import com.example.data.remote.TamiraRepositoryPort
 import com.example.data.remote.UpdateCheckResult
 import com.example.notifications.ReminderWorker
 import com.google.firebase.Firebase
@@ -83,12 +97,41 @@ sealed interface UpdateUiState {
     data class Error(val message: String) : UpdateUiState
 }
 
+sealed interface BarcodeScanUiState {
+    data object Idle : BarcodeScanUiState
+    data class LookingUp(val barcode: String, val formatLabel: String) : BarcodeScanUiState
+    data class Ready(
+        val barcode: String,
+        val formatLabel: String,
+        val lookup: BarcodeLookupResult,
+        val duplicateMatch: BarcodeDuplicateMatch
+    ) : BarcodeScanUiState
+}
+
+enum class BarcodeTargetScope {
+    DASHBOARD,
+    WARRANTY_FORM,
+    EXPIRY_FORM
+}
+
+data class BarcodePrefillData(
+    val barcode: String,
+    val productName: String = "",
+    val brand: String = "",
+    val category: String = "",
+    val imageUrl: String = "",
+    val notes: String = ""
+)
+
 class TamiraViewModel(
-    private val repository: TamiraRepository,
+    private val repository: TamiraRepositoryPort,
     private val preferencesStore: PreferencesStore,
     private val updateService: GitHubUpdateService,
     private val appContext: Context,
-    val currentUserId: String
+    val currentUserId: String,
+    private val aiExtractor: DocumentAiExtractorPort = DocumentAiExtractor(),
+    private val barcodeLookupService: BarcodeLookupPort = BarcodeProductLookupService(),
+    private val autoInitializeSession: Boolean = true
 ) : ViewModel() {
 
     private val _feedbackMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -102,6 +145,30 @@ class TamiraViewModel(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _aiState = MutableStateFlow<AiExtractionUiState>(AiExtractionUiState.Idle)
+    val aiState: StateFlow<AiExtractionUiState> = _aiState.asStateFlow()
+
+    private val _showAiSourceSheet = MutableStateFlow(false)
+    val showAiSourceSheet: StateFlow<Boolean> = _showAiSourceSheet.asStateFlow()
+
+    private val _aiPreferredHint = MutableStateFlow<AiRecordCategory?>(null)
+    val aiPreferredHint: StateFlow<AiRecordCategory?> = _aiPreferredHint.asStateFlow()
+
+    private val _barcodeScanState = MutableStateFlow<BarcodeScanUiState>(BarcodeScanUiState.Idle)
+    val barcodeScanState: StateFlow<BarcodeScanUiState> = _barcodeScanState.asStateFlow()
+
+    private val _showBarcodeScanner = MutableStateFlow(false)
+    val showBarcodeScanner: StateFlow<Boolean> = _showBarcodeScanner.asStateFlow()
+
+    private val _barcodeTargetScope = MutableStateFlow(BarcodeTargetScope.DASHBOARD)
+    val barcodeTargetScope: StateFlow<BarcodeTargetScope> = _barcodeTargetScope.asStateFlow()
+
+    private val _pendingWarrantyBarcodePrefill = MutableStateFlow<BarcodePrefillData?>(null)
+    val pendingWarrantyBarcodePrefill: StateFlow<BarcodePrefillData?> = _pendingWarrantyBarcodePrefill.asStateFlow()
+
+    private val _pendingExpiryBarcodePrefill = MutableStateFlow<BarcodePrefillData?>(null)
+    val pendingExpiryBarcodePrefill: StateFlow<BarcodePrefillData?> = _pendingExpiryBarcodePrefill.asStateFlow()
 
     val githubRepo: String = preferencesStore.getFixedGithubRepo()
 
@@ -220,8 +287,10 @@ class TamiraViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), DashboardSummary())
 
     init {
-        initializeUserSession()
-        observeAndCacheReminderSnapshot()
+        if (autoInitializeSession) {
+            initializeUserSession()
+            observeAndCacheReminderSnapshot()
+        }
     }
 
     private fun initializeUserSession() {
@@ -569,6 +638,340 @@ class TamiraViewModel(
         }.onFailure {
             _feedbackMessages.tryEmit(it.localizedMessage ?: "Paket yükleyici başlatılamadı.")
         }
+    }
+
+    // --- AI DOCUMENT / IMAGE / TEXT EXTRACTION ---
+
+    fun openAiAssistant(hint: AiRecordCategory? = null) {
+        _aiPreferredHint.value = hint
+        if (_aiState.value is AiExtractionUiState.Error) {
+            _aiState.value = AiExtractionUiState.Idle
+        }
+        _showAiSourceSheet.value = true
+    }
+
+    fun closeAiSourceSheet() {
+        _showAiSourceSheet.value = false
+        if (_aiState.value is AiExtractionUiState.Error || _aiState.value is AiExtractionUiState.Idle) {
+            _aiState.value = AiExtractionUiState.Idle
+        }
+    }
+
+    fun analyzeTextWithAi(rawText: String, hint: AiRecordCategory? = _aiPreferredHint.value) {
+        if (rawText.isBlank()) {
+            _aiState.value = AiExtractionUiState.Error("Lütfen analiz edilecek e-posta, SMS veya bildirim metnini yapıştırın.")
+            return
+        }
+        viewModelScope.launch {
+            cleanupCurrentAiTempFile()
+            _aiState.value = AiExtractionUiState.Analyzing("Belgen inceleniyor...")
+            try {
+                val draft = aiExtractor.analyzeText(rawText, hint) { stage ->
+                    _aiState.value = AiExtractionUiState.Analyzing(stage)
+                }
+                routeExtractedDraft(draft, hint)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "AI text analysis failed", e)
+                _aiState.value = AiExtractionUiState.Error(formatAiErrorMessage(e))
+            }
+        }
+    }
+
+    fun analyzeImageUriWithAi(uri: Uri, hint: AiRecordCategory? = _aiPreferredHint.value) {
+        viewModelScope.launch {
+            cleanupCurrentAiTempFile()
+            _aiState.value = AiExtractionUiState.Analyzing("Belgen inceleniyor...")
+            try {
+                val draft = aiExtractor.analyzeImageUri(appContext, uri, hint) { stage ->
+                    _aiState.value = AiExtractionUiState.Analyzing(stage)
+                }
+                routeExtractedDraft(draft, hint)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "AI image analysis failed", e)
+                _aiState.value = AiExtractionUiState.Error(formatAiErrorMessage(e))
+            }
+        }
+    }
+
+    fun analyzeDocumentUriWithAi(uri: Uri, hint: AiRecordCategory? = _aiPreferredHint.value) {
+        viewModelScope.launch {
+            cleanupCurrentAiTempFile()
+            _aiState.value = AiExtractionUiState.Analyzing("Belgen inceleniyor...")
+            try {
+                val draft = aiExtractor.analyzeDocumentUri(appContext, uri, hint) { stage ->
+                    _aiState.value = AiExtractionUiState.Analyzing(stage)
+                }
+                routeExtractedDraft(draft, hint)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "AI document analysis failed", e)
+                _aiState.value = AiExtractionUiState.Error(formatAiErrorMessage(e))
+            }
+        }
+    }
+
+    private fun routeExtractedDraft(draft: AiExtractionDraft, hint: AiRecordCategory?) {
+        _showAiSourceSheet.value = false
+        val needsUserCategory = draft.detectedCategory == AiRecordCategory.UNKNOWN ||
+            (draft.categoryConfidence == FieldConfidence.LOW && hint == null)
+        _aiState.value = if (needsUserCategory) {
+            AiExtractionUiState.NeedsCategorySelection(draft)
+        } else {
+            AiExtractionUiState.ReviewDraft(draft)
+        }
+    }
+
+    fun selectAiCategory(category: AiRecordCategory) {
+        if (category == AiRecordCategory.UNKNOWN) return
+        val currentDraft = when (val state = _aiState.value) {
+            is AiExtractionUiState.NeedsCategorySelection -> state.draft
+            is AiExtractionUiState.ReviewDraft -> state.draft
+            else -> return
+        }
+        val updated = TurkishDocumentParser.switchCategory(currentDraft, category)
+        _aiState.value = AiExtractionUiState.ReviewDraft(updated)
+    }
+
+    fun updateAiDraft(transform: (AiExtractionDraft) -> AiExtractionDraft) {
+        val current = _aiState.value
+        if (current is AiExtractionUiState.ReviewDraft) {
+            _aiState.value = AiExtractionUiState.ReviewDraft(transform(current.draft))
+        }
+    }
+
+    fun retakeAiSource() {
+        val hint = (_aiState.value as? AiExtractionUiState.ReviewDraft)?.draft?.detectedCategory
+            ?.takeIf { it != AiRecordCategory.UNKNOWN } ?: _aiPreferredHint.value
+        cleanupCurrentAiTempFile()
+        _aiState.value = AiExtractionUiState.Idle
+        _aiPreferredHint.value = hint
+        _showAiSourceSheet.value = true
+    }
+
+    fun dismissAiReview() {
+        cleanupCurrentAiTempFile()
+        _aiState.value = AiExtractionUiState.Idle
+        _showAiSourceSheet.value = false
+    }
+
+    /**
+     * Explicit confirmation gate: Firestore is written ONLY when the user clicks "Onayla ve Kaydet".
+     */
+    fun confirmAndSaveAiDraft(
+        draft: AiExtractionDraft,
+        onSaved: (AiRecordCategory, String) -> Unit = { _, _ -> }
+    ) {
+        val validationError = validateDraftForSave(draft)
+        if (validationError != null) {
+            _feedbackMessages.tryEmit(validationError)
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val persistedAttachmentUri = if (draft.saveAttachment && !draft.tempFilePath.isNullOrBlank()) {
+                DocumentAiExtractor.persistTempAttachment(appContext, draft)
+            } else {
+                DocumentAiExtractor.cleanupTempFile(draft.tempFilePath)
+                ""
+            }
+
+            val result: Result<String> = when (draft.detectedCategory) {
+                AiRecordCategory.WARRANTY -> {
+                    val months = (draft.warrantyMonths ?: 24).coerceIn(1, 240)
+                    val endMillis = if (draft.warrantyEndDateMillis > 0L) {
+                        draft.warrantyEndDateMillis
+                    } else {
+                        DateUtils.addMonthsToMillis(draft.purchaseDateMillis, months)
+                    }
+                    val invoiceUri = if (draft.sourceKind == AiInputKind.PDF || persistedAttachmentUri.isNotBlank()) {
+                        persistedAttachmentUri
+                    } else ""
+                    repository.saveWarranty(
+                        WarrantyItem(
+                            productName = draft.productName.trim(),
+                            brand = draft.brand.trim(),
+                            model = draft.model.trim(),
+                            category = draft.warrantyCategory,
+                            purchaseDateMillis = draft.purchaseDateMillis,
+                            warrantyMonths = months.toLong(),
+                            warrantyEndDateMillis = endMillis,
+                            price = (draft.price ?: 0.0).coerceAtLeast(0.0),
+                            currency = CurrencyCode.fromRaw(draft.currency).code,
+                            storeName = draft.storeName.trim(),
+                            invoiceNumber = draft.invoiceNumber.trim(),
+                            serialNumber = draft.serialNumber.trim(),
+                            barcode = draft.warrantyBarcode.trim(),
+                            invoiceUri = invoiceUri,
+                            notes = draft.warrantyNotes.trim()
+                        )
+                    )
+                }
+                AiRecordCategory.SUBSCRIPTION -> {
+                    val freq = SubscriptionFrequency.fromRaw(draft.subFrequency)
+                    val cleanName = draft.subName.trim()
+                    val cleanProvider = draft.provider.trim()
+                    repository.saveSubscription(
+                        SubscriptionItem(
+                            name = cleanName,
+                            provider = cleanProvider,
+                            planName = draft.planName.trim(),
+                            iconKey = draft.iconKey.ifBlank {
+                                TurkishDocumentParser.inferIconKey(cleanName, cleanProvider)
+                            },
+                            amount = (draft.subAmount ?: 0.0).coerceAtLeast(0.0),
+                            currency = CurrencyCode.fromRaw(draft.subCurrency).code,
+                            frequency = freq.name,
+                            customIntervalDays = draft.customIntervalDays.coerceIn(1, 3650).toLong(),
+                            nextPaymentDateMillis = draft.nextPaymentDateMillis,
+                            startDateMillis = draft.startDateMillis.coerceAtLeast(0L),
+                            trialEndDateMillis = draft.trialEndDateMillis.coerceAtLeast(0L),
+                            paymentMethodLabel = TurkishDocumentParser.normalizePaymentMethodLabel(draft.paymentMethodLabel),
+                            category = draft.subCategory,
+                            notes = draft.subNotes.trim()
+                        )
+                    )
+                }
+                AiRecordCategory.EXPIRY -> {
+                    repository.saveProduct(
+                        ExpiryProduct(
+                            name = draft.expiryName.trim(),
+                            brand = draft.expiryBrand.trim(),
+                            category = draft.expiryCategory,
+                            imageUri = persistedAttachmentUri,
+                            expiryDateMillis = draft.expiryDateMillis,
+                            productionDateMillis = draft.productionDateMillis.coerceAtLeast(0L),
+                            lotNumber = draft.lotNumber.trim(),
+                            quantity = draft.quantity.coerceIn(1, 10000).toLong(),
+                            notes = draft.expiryNotes.trim(),
+                            barcode = draft.expiryBarcode.trim()
+                        )
+                    )
+                }
+                AiRecordCategory.UNKNOWN -> Result.failure(IllegalStateException("Lütfen bir kayıt kategorisi seçin."))
+            }
+
+            _isBusy.value = false
+            result.onSuccess { docId ->
+                _aiState.value = AiExtractionUiState.Idle
+                _showAiSourceSheet.value = false
+                _feedbackMessages.tryEmit("${draft.detectedCategory.label} kaydı doğrulandı ve kaydedildi.")
+                onSaved(draft.detectedCategory, docId)
+            }.onFailure { err ->
+                _feedbackMessages.tryEmit(err.localizedMessage ?: "Kayıt kaydedilemedi.")
+            }
+        }
+    }
+
+    private fun validateDraftForSave(draft: AiExtractionDraft): String? {
+        return when (draft.detectedCategory) {
+            AiRecordCategory.UNKNOWN -> "Lütfen kayıt türünü (Garanti, Abonelik veya Son Kullanma) seçin."
+            AiRecordCategory.WARRANTY -> when {
+                draft.productName.isBlank() -> "Ürün adı zorunludur."
+                draft.purchaseDateMillis <= 0L -> "Lütfen satın alma tarihini seçin."
+                draft.warrantyMonths == null || draft.warrantyMonths < 1 -> "Lütfen garanti süresini (ay) seçin."
+                else -> null
+            }
+            AiRecordCategory.SUBSCRIPTION -> when {
+                draft.subName.isBlank() -> "Abonelik adı zorunludur."
+                draft.subFrequency.isNullOrBlank() -> "Lütfen ödeme sıklığını (aylık/yıllık vb.) seçin."
+                draft.nextPaymentDateMillis <= 0L -> "Lütfen tam sonraki ödeme tarihini (gün/ay/yıl) seçin."
+                else -> null
+            }
+            AiRecordCategory.EXPIRY -> when {
+                draft.expiryName.isBlank() -> "Ürün adı zorunludur."
+                draft.expiryDateMillis <= 0L -> "Lütfen son kullanma tarihini seçin."
+                else -> null
+            }
+        }
+    }
+
+    private fun cleanupCurrentAiTempFile() {
+        val path = when (val state = _aiState.value) {
+            is AiExtractionUiState.NeedsCategorySelection -> state.draft.tempFilePath
+            is AiExtractionUiState.ReviewDraft -> state.draft.tempFilePath
+            else -> null
+        }
+        DocumentAiExtractor.cleanupTempFile(path)
+    }
+
+    private fun formatAiErrorMessage(e: Exception): String {
+        val msg = e.message.orEmpty()
+        return when {
+            msg.contains("app check", ignoreCase = true) || msg.contains("403") ->
+                "Güvenlik doğrulaması (App Check) tamamlanamadı. Lütfen ağ bağlantınızı kontrol edin."
+            msg.contains("timeout", ignoreCase = true) ->
+                "Analiz zaman aşımına uğradı. Lütfen tekrar deneyin."
+            msg.contains("18 MB", ignoreCase = true) || msg.contains("20 MB", ignoreCase = true) -> msg
+            msg.isNotBlank() && msg.length < 180 -> msg
+            else -> "Belge analiz edilirken bir sorun oluştu. Lütfen tekrar deneyin."
+        }
+    }
+
+    // --- BARCODE SCANNING & LOOKUP ---
+
+    fun openBarcodeScanner(scope: BarcodeTargetScope) {
+        _barcodeTargetScope.value = scope
+        _barcodeScanState.value = BarcodeScanUiState.Idle
+        _showBarcodeScanner.value = true
+    }
+
+    fun closeBarcodeScanner() {
+        _showBarcodeScanner.value = false
+        _barcodeScanState.value = BarcodeScanUiState.Idle
+    }
+
+    fun resetBarcodeLookup() {
+        _barcodeScanState.value = BarcodeScanUiState.Idle
+    }
+
+    fun onBarcodeDetected(rawValue: String, formatLabel: String) {
+        val normalized = BarcodeUtils.normalizeScannedBarcode(rawValue)
+        if (normalized.isEmpty()) return
+        val currentState = _barcodeScanState.value
+        if (currentState is BarcodeScanUiState.LookingUp && currentState.barcode == normalized) return
+        if (currentState is BarcodeScanUiState.Ready && currentState.barcode == normalized) return
+
+        val warranties = (warrantiesState.value as? UiState.Success)?.data.orEmpty()
+        val products = (productsState.value as? UiState.Success)?.data.orEmpty()
+        val duplicates = BarcodeUtils.findDuplicates(normalized, warranties, products)
+
+        _barcodeScanState.value = BarcodeScanUiState.LookingUp(normalized, formatLabel)
+        viewModelScope.launch {
+            val lookupResult = barcodeLookupService.lookupBarcode(normalized)
+            _barcodeScanState.value = BarcodeScanUiState.Ready(
+                barcode = normalized,
+                formatLabel = formatLabel,
+                lookup = lookupResult,
+                duplicateMatch = duplicates
+            )
+        }
+    }
+
+    fun applyBarcodeToForm(prefill: BarcodePrefillData, target: BarcodeTargetScope) {
+        when (target) {
+            BarcodeTargetScope.WARRANTY_FORM -> _pendingWarrantyBarcodePrefill.value = prefill
+            BarcodeTargetScope.EXPIRY_FORM -> _pendingExpiryBarcodePrefill.value = prefill
+            BarcodeTargetScope.DASHBOARD -> Unit
+        }
+        closeBarcodeScanner()
+    }
+
+    fun consumeWarrantyBarcodePrefill() {
+        _pendingWarrantyBarcodePrefill.value = null
+    }
+
+    fun consumeExpiryBarcodePrefill() {
+        _pendingExpiryBarcodePrefill.value = null
+    }
+
+    override fun onCleared() {
+        cleanupCurrentAiTempFile()
+        super.onCleared()
     }
 
     private companion object {

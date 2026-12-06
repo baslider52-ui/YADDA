@@ -60,7 +60,7 @@ exports.notifyAppUpdate = onRequest(
     const message = {
       topic: APP_UPDATES_TOPIC,
       notification: {
-        title: `YADDA v${cleanVersion} Yayınlandı`,
+        title: `YADDA ${cleanVersion} Yayınlandı`,
         body: cleanNotes,
       },
       data: {

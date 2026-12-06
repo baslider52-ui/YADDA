@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -71,6 +72,7 @@ import com.example.data.model.CurrencyCode
 import com.example.data.model.NotificationCategory
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.MetricTile
 import com.example.ui.components.StatusPill
 import com.example.ui.components.YaddaHeaderBadge
@@ -87,6 +89,8 @@ fun DashboardScreen(
     notificationsState: UiState<List<AppNotificationItem>>,
     onOpenNotifications: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenAiAutoFill: () -> Unit,
+    onOpenBarcodeScanner: () -> Unit,
     onQuickAddWarranty: () -> Unit,
     onQuickAddSubscription: () -> Unit,
     onQuickAddProduct: () -> Unit,
@@ -237,6 +241,10 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
+                AiAutoFillTriggerCard(
+                    onClick = onOpenAiAutoFill,
+                    testTag = "dashboard_ai_autofill"
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -257,6 +265,11 @@ fun DashboardScreen(
                             .weight(1f)
                             .testTag("quick_add_subscription")
                     )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     QuickActionChip(
                         label = "Ürün Ekle",
                         icon = Icons.Rounded.Inventory2,
@@ -264,6 +277,14 @@ fun DashboardScreen(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("quick_add_product")
+                    )
+                    QuickActionChip(
+                        label = "Barkod Tara",
+                        icon = Icons.Rounded.QrCodeScanner,
+                        onClick = onOpenBarcodeScanner,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("dashboard_scan_barcode")
                     )
                 }
             }

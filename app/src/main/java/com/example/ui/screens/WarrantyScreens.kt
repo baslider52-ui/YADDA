@@ -29,12 +29,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Store
@@ -58,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -82,6 +85,7 @@ import com.example.data.model.TamiraCategories
 import com.example.data.model.UiState
 import com.example.data.model.WarrantyItem
 import com.example.data.model.WarrantyStatus
+import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.StatusPill
@@ -90,11 +94,14 @@ import com.example.ui.components.YaddaHandLoader
 import com.example.ui.components.rememberCameraCaptureLauncher
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalTamiraColors
+import com.example.ui.viewmodel.BarcodePrefillData
 
 @Composable
 fun WarrantyListScreen(
     warrantiesState: UiState<List<WarrantyItem>>,
     onAddWarranty: () -> Unit,
+    onOpenAiAutoFill: () -> Unit = {},
+    onOpenBarcodeScanner: () -> Unit = {},
     onOpenDetail: (String) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -136,6 +143,27 @@ fun WarrantyListScreen(
                         .testTag("warranty_search_input")
                 )
                 Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onOpenAiAutoFill,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Yapay Zekâ")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenBarcodeScanner,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Barkod Tara")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -170,6 +198,9 @@ fun WarrantyListScreen(
                             val matchesSearch = q.isEmpty() ||
                                 item.productName.lowercase().contains(q) ||
                                 item.brand.lowercase().contains(q) ||
+                                item.model.lowercase().contains(q) ||
+                                item.invoiceNumber.lowercase().contains(q) ||
+                                item.barcode.lowercase().contains(q) ||
                                 item.serialNumber.lowercase().contains(q) ||
                                 item.storeName.lowercase().contains(q)
                             matchesCat && matchesSearch
@@ -397,6 +428,9 @@ fun WarrantyDetailScreen(
                         )
                     }
 
+                    if (item.model.isNotBlank()) {
+                        DetailKeyValue("Model", item.model)
+                    }
                     DetailKeyValue("Satın Alma Tarihi", DateUtils.formatDateTr(item.purchaseDateMillis))
                     DetailKeyValue("Garanti Süresi", "${item.warrantyMonths} ay")
                     DetailKeyValue("Garanti Bitiş Tarihi", DateUtils.formatDateTr(item.warrantyEndDateMillis))
@@ -406,8 +440,14 @@ fun WarrantyDetailScreen(
                     if (item.storeName.isNotBlank()) {
                         DetailKeyValue("Mağaza", item.storeName)
                     }
+                    if (item.invoiceNumber.isNotBlank()) {
+                        DetailKeyValue("Fatura No", item.invoiceNumber)
+                    }
                     if (item.serialNumber.isNotBlank()) {
                         DetailKeyValue("Seri Numarası", item.serialNumber)
+                    }
+                    if (item.barcode.isNotBlank()) {
+                        DetailKeyValue("Barkod", item.barcode)
                     }
                     if (item.notes.isNotBlank()) {
                         DetailKeyValue("Açıklama", item.notes)
@@ -512,12 +552,17 @@ fun WarrantyFormScreen(
     existing: WarrantyItem?,
     defaultCurrency: String,
     isBusy: Boolean,
+    barcodePrefill: BarcodePrefillData? = null,
+    onConsumeBarcodePrefill: () -> Unit = {},
+    onOpenAiAutoFill: () -> Unit = {},
+    onOpenBarcodeScanner: () -> Unit = {},
     onBack: () -> Unit,
     onSave: (WarrantyItem) -> Unit
 ) {
     val context = LocalContext.current
     var productName by remember(existing) { mutableStateOf(existing?.productName.orEmpty()) }
     var brand by remember(existing) { mutableStateOf(existing?.brand.orEmpty()) }
+    var model by remember(existing) { mutableStateOf(existing?.model.orEmpty()) }
     var category by remember(existing) { mutableStateOf(existing?.category ?: TamiraCategories.warrantyCategories.first()) }
     var purchaseDateMillis by remember(existing) {
         mutableLongStateOf(existing?.purchaseDateMillis?.takeIf { it > 0L } ?: DateUtils.startOfTodayMillis())
@@ -529,11 +574,24 @@ fun WarrantyFormScreen(
     }
     var currency by remember(existing) { mutableStateOf(existing?.currency ?: defaultCurrency) }
     var storeName by remember(existing) { mutableStateOf(existing?.storeName.orEmpty()) }
+    var invoiceNumber by remember(existing) { mutableStateOf(existing?.invoiceNumber.orEmpty()) }
     var serialNumber by remember(existing) { mutableStateOf(existing?.serialNumber.orEmpty()) }
+    var barcode by remember(existing) { mutableStateOf(existing?.barcode.orEmpty()) }
     var invoiceUri by remember(existing) { mutableStateOf(existing?.invoiceUri.orEmpty()) }
     var productImageUri by remember(existing) { mutableStateOf(existing?.productImageUri.orEmpty()) }
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
     var showDatePicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(barcodePrefill) {
+        if (barcodePrefill != null) {
+            if (barcodePrefill.barcode.isNotBlank()) barcode = barcodePrefill.barcode
+            if (productName.isBlank() && barcodePrefill.productName.isNotBlank()) productName = barcodePrefill.productName
+            if (brand.isBlank() && barcodePrefill.brand.isNotBlank()) brand = barcodePrefill.brand
+            if (notes.isBlank() && barcodePrefill.notes.isNotBlank()) notes = barcodePrefill.notes
+            if (productImageUri.isBlank() && barcodePrefill.imageUrl.isNotBlank()) productImageUri = barcodePrefill.imageUrl
+            onConsumeBarcodePrefill()
+        }
+    }
 
     val computedEndDateMillis = remember(purchaseDateMillis, warrantyMonths) {
         DateUtils.addMonthsToMillis(purchaseDateMillis, warrantyMonths.coerceIn(1, 240))
@@ -583,6 +641,14 @@ fun WarrantyFormScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (existing == null) {
+                AiAutoFillTriggerCard(
+                    onClick = onOpenAiAutoFill,
+                    subtitle = "Fatura fotoğrafı, garanti PDF'i veya metninden garanti bilgilerini otomatik çıkar.",
+                    testTag = "warranty_ai_autofill_button"
+                )
+            }
+
             OutlinedTextField(
                 value = productName,
                 onValueChange = { productName = it },
@@ -593,13 +659,22 @@ fun WarrantyFormScreen(
                     .testTag("warranty_name_input")
             )
 
-            OutlinedTextField(
-                value = brand,
-                onValueChange = { brand = it },
-                label = { Text("Marka") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = brand,
+                    onValueChange = { brand = it },
+                    label = { Text("Marka") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Model") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Text("Kategori", style = MaterialTheme.typography.titleSmall)
             Row(
@@ -700,14 +775,23 @@ fun WarrantyFormScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = storeName,
-                onValueChange = { storeName = it },
-                label = { Text("Mağaza Adı") },
-                leadingIcon = { Icon(Icons.Rounded.Store, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = storeName,
+                    onValueChange = { storeName = it },
+                    label = { Text("Mağaza Adı") },
+                    leadingIcon = { Icon(Icons.Rounded.Store, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = invoiceNumber,
+                    onValueChange = { invoiceNumber = it },
+                    label = { Text("Fatura No") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             OutlinedTextField(
                 value = serialNumber,
@@ -716,6 +800,31 @@ fun WarrantyFormScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = barcode,
+                    onValueChange = { barcode = it },
+                    label = { Text("Barkod (İsteğe Bağlı)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onOpenBarcodeScanner,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(54.dp)
+                        .testTag("warranty_scan_barcode_button")
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Barkod Tara")
+                    Spacer(Modifier.width(6.dp))
+                    Text("Barkod Tara")
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
@@ -781,6 +890,7 @@ fun WarrantyFormScreen(
                             userId = existing?.userId.orEmpty(),
                             productName = productName,
                             brand = brand,
+                            model = model,
                             category = category,
                             purchaseDateMillis = purchaseDateMillis,
                             warrantyMonths = warrantyMonths.toLong(),
@@ -788,7 +898,9 @@ fun WarrantyFormScreen(
                             price = parsedPrice,
                             currency = currency,
                             storeName = storeName,
+                            invoiceNumber = invoiceNumber,
                             serialNumber = serialNumber,
+                            barcode = barcode,
                             invoiceUri = invoiceUri,
                             productImageUri = productImageUri,
                             notes = notes,

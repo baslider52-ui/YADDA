@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-tamira-982a9137-8b10-438c-a778-d8742e90cd7b</string>
+    <string name="recaptcha_site_key" translatable="false">6LfbCUAuAAAAAIkTLoOWD-qAJ4bJIMugH53iruic</string>
 </resources>

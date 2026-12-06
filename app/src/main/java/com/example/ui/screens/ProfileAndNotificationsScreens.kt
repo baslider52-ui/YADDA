@@ -485,7 +485,7 @@ fun ProfileScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Uygulama ve Güncellemeler", style = MaterialTheme.typography.titleMedium)
-                DetailKeyValue("Sürüm", "v${BuildConfig.VERSION_NAME} (Kod: ${BuildConfig.VERSION_CODE})")
+                DetailKeyValue("Sürüm", "${BuildConfig.VERSION_NAME} (Kod: ${BuildConfig.VERSION_CODE})")
                 DetailKeyValue("Güncelleme Deposu", githubRepo)
 
                 Button(
@@ -676,7 +676,7 @@ fun UpdateAvailableDialog(
             if (updateState !is UpdateUiState.Downloading) onDismiss()
         },
         icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
-        title = { Text("Yeni Sürüm Mevcut: v${release.versionName}") },
+        title = { Text("Yeni Sürüm Mevcut: ${release.versionName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (release.releaseDate.isNotBlank()) {

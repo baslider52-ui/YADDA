@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -76,12 +77,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.util.DateUtils
+import com.example.data.ai.TurkishDocumentParser
 import com.example.data.model.CurrencyCode
 import com.example.data.model.SubscriptionFrequency
 import com.example.data.model.SubscriptionItem
 import com.example.data.model.SubscriptionStatus
 import com.example.data.model.TamiraCategories
 import com.example.data.model.UiState
+import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.CategorySpendingDonutChart
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStatePanel
@@ -96,6 +99,7 @@ fun SubscriptionListScreen(
     subscriptionsState: UiState<List<SubscriptionItem>>,
     defaultCurrency: String,
     onAddSubscription: () -> Unit,
+    onOpenAiAutoFill: () -> Unit = {},
     onOpenDetail: (String) -> Unit,
     onConfirmPayment: (SubscriptionItem) -> Unit
 ) {
@@ -119,11 +123,25 @@ fun SubscriptionListScreen(
                 .padding(innerPadding)
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text(
-                    text = "Abonelik Dedektifi",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Abonelik Dedektifi",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    FilledTonalButton(
+                        onClick = onOpenAiAutoFill,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Yapay Zekâ")
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
@@ -508,6 +526,9 @@ fun SubscriptionDetailScreen(
                         )
                     }
 
+                    if (item.planName.isNotBlank()) {
+                        DetailKeyValue("Plan", item.planName)
+                    }
                     DetailKeyValue("Ücret", "${DateUtils.formatCurrency(item.amount, item.currency)} (${freq.label})")
                     DetailKeyValue("Aylık Maliyet Karşılığı", DateUtils.formatCurrency(monthlyEq, item.currency))
                     DetailKeyValue("Yıllık Maliyet Karşılığı", DateUtils.formatCurrency(yearlyEq, item.currency))
@@ -515,8 +536,17 @@ fun SubscriptionDetailScreen(
                         "Sonraki Ödeme Tarihi",
                         "${DateUtils.formatDateTr(item.nextPaymentDateMillis)} (${DateUtils.formatDaysRemainingTr(days)})"
                     )
+                    if (item.startDateMillis > 0L) {
+                        DetailKeyValue("Başlangıç Tarihi", DateUtils.formatDateTr(item.startDateMillis))
+                    }
+                    if (item.trialEndDateMillis > 0L) {
+                        DetailKeyValue("Ücretsiz Deneme Bitişi", DateUtils.formatDateTr(item.trialEndDateMillis))
+                    }
                     if (item.lastPaymentDateMillis > 0L) {
                         DetailKeyValue("Son Ödeme Tarihi", DateUtils.formatDateTr(item.lastPaymentDateMillis))
+                    }
+                    if (item.paymentMethodLabel.isNotBlank()) {
+                        DetailKeyValue("Ödeme Yöntemi", item.paymentMethodLabel)
                     }
                     if (item.notes.isNotBlank()) {
                         DetailKeyValue("Açıklama", item.notes)
@@ -604,11 +634,13 @@ fun SubscriptionFormScreen(
     existing: SubscriptionItem?,
     defaultCurrency: String,
     isBusy: Boolean,
+    onOpenAiAutoFill: () -> Unit = {},
     onBack: () -> Unit,
     onSave: (SubscriptionItem) -> Unit
 ) {
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
     var provider by remember(existing) { mutableStateOf(existing?.provider.orEmpty()) }
+    var planName by remember(existing) { mutableStateOf(existing?.planName.orEmpty()) }
     var iconKey by remember(existing) { mutableStateOf(existing?.iconKey ?: "default") }
     var amountText by remember(existing) {
         mutableStateOf(if (existing != null && existing.amount > 0.0) existing.amount.toString() else "")
@@ -627,12 +659,21 @@ fun SubscriptionFormScreen(
                 ?: DateUtils.advancePaymentDate(DateUtils.startOfTodayMillis(), SubscriptionFrequency.MONTHLY, 30)
         )
     }
+    var startDateMillis by remember(existing) {
+        mutableLongStateOf(existing?.startDateMillis ?: 0L)
+    }
+    var trialEndDateMillis by remember(existing) {
+        mutableLongStateOf(existing?.trialEndDateMillis ?: 0L)
+    }
+    var paymentMethodLabel by remember(existing) { mutableStateOf(existing?.paymentMethodLabel.orEmpty()) }
     var category by remember(existing) {
         mutableStateOf(existing?.category ?: TamiraCategories.subscriptionCategories.first())
     }
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
     var pickingLastDate by remember { mutableStateOf(false) }
     var pickingNextDate by remember { mutableStateOf(false) }
+    var pickingStartDate by remember { mutableStateOf(false) }
+    var pickingTrialDate by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -655,6 +696,11 @@ fun SubscriptionFormScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (existing == null) {
+                AiAutoFillTriggerCard(
+                    onClick = onOpenAiAutoFill,
+                    subtitle = "Abonelik e-postası, SMS veya bildirim metninden bilgileri otomatik çıkar.",
+                    testTag = "subscription_ai_autofill_button"
+                )
                 Text("Hızlı Hizmet Seçimi", style = MaterialTheme.typography.titleSmall)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -686,13 +732,22 @@ fun SubscriptionFormScreen(
                     .testTag("subscription_name_input")
             )
 
-            OutlinedTextField(
-                value = provider,
-                onValueChange = { provider = it },
-                label = { Text("Hizmet Sağlayıcı") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = provider,
+                    onValueChange = { provider = it },
+                    label = { Text("Hizmet Sağlayıcı") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = planName,
+                    onValueChange = { planName = it },
+                    label = { Text("Plan (Opsiyonel)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -776,6 +831,38 @@ fun SubscriptionFormScreen(
                 Text("Sonraki Ödeme Tarihi: ${DateUtils.formatDateTr(nextPaymentMillis)}")
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { pickingStartDate = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (startDateMillis > 0L) "Başlangıç: ${DateUtils.formatShortDateTr(startDateMillis)}"
+                        else "Başlangıç (Opsiyonel)"
+                    )
+                }
+                OutlinedButton(
+                    onClick = { pickingTrialDate = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (trialEndDateMillis > 0L) "Deneme: ${DateUtils.formatShortDateTr(trialEndDateMillis)}"
+                        else "Deneme Bitişi"
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = paymentMethodLabel,
+                onValueChange = { paymentMethodLabel = it },
+                label = { Text("Ödeme Yöntemi Türü (Örn: Kredi Kartı)") },
+                supportingText = { Text("Güvenlik için kart numarası, CVV veya şifre girmeyin.") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Text("Kategori", style = MaterialTheme.typography.titleSmall)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -809,6 +896,7 @@ fun SubscriptionFormScreen(
                             userId = existing?.userId.orEmpty(),
                             name = name,
                             provider = provider,
+                            planName = planName,
                             iconKey = iconKey,
                             amount = parsedAmount,
                             currency = currency,
@@ -816,6 +904,9 @@ fun SubscriptionFormScreen(
                             customIntervalDays = customDays,
                             lastPaymentDateMillis = lastPaymentMillis,
                             nextPaymentDateMillis = nextPaymentMillis,
+                            startDateMillis = startDateMillis,
+                            trialEndDateMillis = trialEndDateMillis,
+                            paymentMethodLabel = TurkishDocumentParser.normalizePaymentMethodLabel(paymentMethodLabel),
                             category = category,
                             notes = notes,
                             status = existing?.status ?: SubscriptionStatus.ACTIVE.name,
@@ -860,6 +951,22 @@ fun SubscriptionFormScreen(
             initialMillis = nextPaymentMillis,
             onConfirm = { nextPaymentMillis = it },
             onDismiss = { pickingNextDate = false }
+        )
+    }
+
+    if (pickingStartDate) {
+        TamiraDatePickerDialog(
+            initialMillis = startDateMillis,
+            onConfirm = { startDateMillis = it },
+            onDismiss = { pickingStartDate = false }
+        )
+    }
+
+    if (pickingTrialDate) {
+        TamiraDatePickerDialog(
+            initialMillis = trialEndDateMillis,
+            onConfirm = { trialEndDateMillis = it },
+            onDismiss = { pickingTrialDate = false }
         )
     }
 }

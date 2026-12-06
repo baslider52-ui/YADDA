@@ -23,6 +23,7 @@ object ExportHelper {
                 put(JSONObject().apply {
                     put("productName", w.productName)
                     put("brand", w.brand)
+                    put("model", w.model)
                     put("category", w.category)
                     put("purchaseDate", DateUtils.formatShortDateTr(w.purchaseDateMillis))
                     put("warrantyMonths", w.warrantyMonths)
@@ -30,7 +31,9 @@ object ExportHelper {
                     put("price", w.price)
                     put("currency", w.currency)
                     put("storeName", w.storeName)
+                    put("invoiceNumber", w.invoiceNumber)
                     put("serialNumber", w.serialNumber)
+                    put("barcode", w.barcode)
                 })
             }
         })
@@ -39,6 +42,7 @@ object ExportHelper {
                 put(JSONObject().apply {
                     put("name", s.name)
                     put("provider", s.provider)
+                    put("planName", s.planName)
                     put("amount", s.amount)
                     put("currency", s.currency)
                     put("frequency", s.frequency)
@@ -52,8 +56,11 @@ object ExportHelper {
             products.forEach { p ->
                 put(JSONObject().apply {
                     put("name", p.name)
+                    put("brand", p.brand)
                     put("category", p.category)
                     put("expiryDate", DateUtils.formatShortDateTr(p.expiryDateMillis))
+                    put("lotNumber", p.lotNumber)
+                    put("barcode", p.barcode)
                     put("quantity", p.quantity)
                     put("status", p.status)
                 })

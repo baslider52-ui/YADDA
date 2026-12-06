@@ -56,10 +56,16 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
 import com.example.core.util.ExportHelper
+import com.example.data.ai.AiExtractionUiState
+import com.example.data.ai.AiRecordCategory
 import com.example.data.model.CurrencyCode
 import com.example.data.model.NotificationCategory
 import com.example.data.model.UiState
 import com.example.ui.auth.signOut
+import com.example.ui.components.AiCategorySelectionDialog
+import com.example.ui.components.AiReviewConfirmationDialog
+import com.example.ui.components.AiSourcePickerSheet
+import com.example.ui.components.BarcodeScannerDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExpiryDetailScreen
 import com.example.ui.screens.ExpiryFormScreen
@@ -73,6 +79,7 @@ import com.example.ui.screens.UpdateAvailableDialog
 import com.example.ui.screens.WarrantyDetailScreen
 import com.example.ui.screens.WarrantyFormScreen
 import com.example.ui.screens.WarrantyListScreen
+import com.example.ui.viewmodel.BarcodeTargetScope
 import com.example.ui.viewmodel.TamiraViewModel
 import com.example.ui.viewmodel.UpcomingType
 import kotlinx.coroutines.launch
@@ -137,6 +144,15 @@ fun TamiraAppShell(
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    val aiState by viewModel.aiState.collectAsStateWithLifecycle()
+    val showAiSourceSheet by viewModel.showAiSourceSheet.collectAsStateWithLifecycle()
+    val aiPreferredHint by viewModel.aiPreferredHint.collectAsStateWithLifecycle()
+    val barcodeScanState by viewModel.barcodeScanState.collectAsStateWithLifecycle()
+    val showBarcodeScanner by viewModel.showBarcodeScanner.collectAsStateWithLifecycle()
+    val barcodeTargetScope by viewModel.barcodeTargetScope.collectAsStateWithLifecycle()
+    val warrantyBarcodePrefill by viewModel.pendingWarrantyBarcodePrefill.collectAsStateWithLifecycle()
+    val expiryBarcodePrefill by viewModel.pendingExpiryBarcodePrefill.collectAsStateWithLifecycle()
 
     val defaultCurrency = (profileState as? UiState.Success)?.data?.currency ?: CurrencyCode.TRY.code
 
@@ -262,6 +278,8 @@ fun TamiraAppShell(
                                 notificationsState = notificationsState,
                                 onOpenNotifications = { navController.navigate(TamiraRoutes.NOTIFICATIONS) },
                                 onOpenProfile = { navigateTopTab(TamiraRoutes.PROFILE) },
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(null) },
+                                onOpenBarcodeScanner = { viewModel.openBarcodeScanner(BarcodeTargetScope.DASHBOARD) },
                                 onQuickAddWarranty = { navController.navigate("warranty_form") },
                                 onQuickAddSubscription = { navController.navigate("subscription_form") },
                                 onQuickAddProduct = { navController.navigate("expiry_form") },
@@ -288,6 +306,8 @@ fun TamiraAppShell(
                             WarrantyListScreen(
                                 warrantiesState = warrantiesState,
                                 onAddWarranty = { navController.navigate("warranty_form") },
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(AiRecordCategory.WARRANTY) },
+                                onOpenBarcodeScanner = { viewModel.openBarcodeScanner(BarcodeTargetScope.DASHBOARD) },
                                 onOpenDetail = { id -> navController.navigate("warranty_detail/$id") }
                             )
                         }
@@ -322,6 +342,10 @@ fun TamiraAppShell(
                                 existing = existing,
                                 defaultCurrency = defaultCurrency,
                                 isBusy = isBusy,
+                                barcodePrefill = if (existing == null) warrantyBarcodePrefill else null,
+                                onConsumeBarcodePrefill = { viewModel.consumeWarrantyBarcodePrefill() },
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(AiRecordCategory.WARRANTY) },
+                                onOpenBarcodeScanner = { viewModel.openBarcodeScanner(BarcodeTargetScope.WARRANTY_FORM) },
                                 onBack = { navController.popBackStack() },
                                 onSave = { item ->
                                     viewModel.saveWarranty(item) { ok ->
@@ -336,6 +360,7 @@ fun TamiraAppShell(
                                 subscriptionsState = subscriptionsState,
                                 defaultCurrency = defaultCurrency,
                                 onAddSubscription = { navController.navigate("subscription_form") },
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(AiRecordCategory.SUBSCRIPTION) },
                                 onOpenDetail = { id -> navController.navigate("subscription_detail/$id") },
                                 onConfirmPayment = { sub -> viewModel.confirmSubscriptionPayment(sub) }
                             )
@@ -373,6 +398,7 @@ fun TamiraAppShell(
                                 existing = existing,
                                 defaultCurrency = defaultCurrency,
                                 isBusy = isBusy,
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(AiRecordCategory.SUBSCRIPTION) },
                                 onBack = { navController.popBackStack() },
                                 onSave = { sub ->
                                     viewModel.saveSubscription(sub) { ok ->
@@ -386,6 +412,8 @@ fun TamiraAppShell(
                             ExpiryListScreen(
                                 productsState = productsState,
                                 onAddProduct = { navController.navigate("expiry_form") },
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(AiRecordCategory.EXPIRY) },
+                                onOpenBarcodeScanner = { viewModel.openBarcodeScanner(BarcodeTargetScope.DASHBOARD) },
                                 onOpenDetail = { id -> navController.navigate("expiry_detail/$id") },
                                 onAdjustQuantity = { p, delta -> viewModel.adjustProductQuantity(p, delta) },
                                 onMarkConsumed = { p, consumed -> viewModel.markProductConsumed(p, consumed) }
@@ -422,6 +450,10 @@ fun TamiraAppShell(
                             ExpiryFormScreen(
                                 existing = existing,
                                 isBusy = isBusy,
+                                barcodePrefill = if (existing == null) expiryBarcodePrefill else null,
+                                onConsumeBarcodePrefill = { viewModel.consumeExpiryBarcodePrefill() },
+                                onOpenAiAutoFill = { viewModel.openAiAssistant(AiRecordCategory.EXPIRY) },
+                                onOpenBarcodeScanner = { viewModel.openBarcodeScanner(BarcodeTargetScope.EXPIRY_FORM) },
                                 onBack = { navController.popBackStack() },
                                 onSave = { prod ->
                                     viewModel.saveProduct(prod) { ok ->
@@ -487,6 +519,82 @@ fun TamiraAppShell(
                 }
             }
         }
+    }
+
+    if (showAiSourceSheet || aiState is AiExtractionUiState.Analyzing) {
+        AiSourcePickerSheet(
+            aiState = aiState,
+            preferredHint = aiPreferredHint,
+            onAnalyzeImage = { uri -> viewModel.analyzeImageUriWithAi(uri) },
+            onAnalyzeDocument = { uri -> viewModel.analyzeDocumentUriWithAi(uri) },
+            onAnalyzeText = { text -> viewModel.analyzeTextWithAi(text) },
+            onDismiss = { viewModel.closeAiSourceSheet() }
+        )
+    }
+
+    when (val currentAi = aiState) {
+        is AiExtractionUiState.NeedsCategorySelection -> {
+            AiCategorySelectionDialog(
+                draft = currentAi.draft,
+                onSelectCategory = { cat -> viewModel.selectAiCategory(cat) },
+                onCancel = { viewModel.dismissAiReview() }
+            )
+        }
+        is AiExtractionUiState.ReviewDraft -> {
+            AiReviewConfirmationDialog(
+                draft = currentAi.draft,
+                isBusy = isBusy,
+                onDraftChange = { transform -> viewModel.updateAiDraft(transform) },
+                onSwitchCategory = { cat -> viewModel.selectAiCategory(cat) },
+                onRetakeSource = { viewModel.retakeAiSource() },
+                onConfirmSave = { confirmedDraft ->
+                    viewModel.confirmAndSaveAiDraft(confirmedDraft) { category, docId ->
+                        val targetRoute = when (category) {
+                            AiRecordCategory.WARRANTY -> "warranty_detail/$docId"
+                            AiRecordCategory.SUBSCRIPTION -> "subscription_detail/$docId"
+                            AiRecordCategory.EXPIRY -> "expiry_detail/$docId"
+                            AiRecordCategory.UNKNOWN -> TamiraRoutes.HOME
+                        }
+                        navController.navigate(targetRoute) {
+                            if (currentRoute == TamiraRoutes.WARRANTY_FORM ||
+                                currentRoute == TamiraRoutes.SUBSCRIPTION_FORM ||
+                                currentRoute == TamiraRoutes.EXPIRY_FORM
+                            ) {
+                                popUpTo(currentRoute) { inclusive = true }
+                            }
+                        }
+                    }
+                },
+                onCancel = { viewModel.dismissAiReview() }
+            )
+        }
+        else -> Unit
+    }
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            scanState = barcodeScanState,
+            targetScope = barcodeTargetScope,
+            onBarcodeDetected = { raw, format -> viewModel.onBarcodeDetected(raw, format) },
+            onRetryScan = { viewModel.resetBarcodeLookup() },
+            onApplyToTarget = { prefill, target ->
+                viewModel.applyBarcodeToForm(prefill, target)
+                when (target) {
+                    BarcodeTargetScope.WARRANTY_FORM -> {
+                        if (currentRoute != TamiraRoutes.WARRANTY_FORM) {
+                            navController.navigate("warranty_form")
+                        }
+                    }
+                    BarcodeTargetScope.EXPIRY_FORM -> {
+                        if (currentRoute != TamiraRoutes.EXPIRY_FORM) {
+                            navController.navigate("expiry_form")
+                        }
+                    }
+                    BarcodeTargetScope.DASHBOARD -> Unit
+                }
+            },
+            onDismiss = { viewModel.closeBarcodeScanner() }
+        )
     }
 
     if (showUpdateDialog) {

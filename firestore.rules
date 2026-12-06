@@ -62,6 +62,7 @@ service cloud.firestore {
              data.userId == request.auth.uid &&
              data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
              data.brand is string && data.brand.size() <= 80 &&
+             (!('model' in data) || (data.model is string && data.model.size() <= 100)) &&
              data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
              data.purchaseDateMillis is int && data.purchaseDateMillis > 0 &&
              data.warrantyMonths is int && data.warrantyMonths >= 1 && data.warrantyMonths <= 240 &&
@@ -69,7 +70,9 @@ service cloud.firestore {
              data.price is number && data.price >= 0 &&
              isValidCurrency(data.currency) &&
              data.storeName is string && data.storeName.size() <= 100 &&
+             (!('invoiceNumber' in data) || (data.invoiceNumber is string && data.invoiceNumber.size() <= 80)) &&
              data.serialNumber is string && data.serialNumber.size() <= 100 &&
+             (!('barcode' in data) || (data.barcode is string && data.barcode.size() <= 80)) &&
              data.invoiceUri is string && data.invoiceUri.size() <= 1000 &&
              data.productImageUri is string && data.productImageUri.size() <= 1000 &&
              data.notes is string && data.notes.size() <= 500 &&
@@ -85,6 +88,7 @@ service cloud.firestore {
              data.userId == request.auth.uid &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
              data.provider is string && data.provider.size() <= 100 &&
+             (!('planName' in data) || (data.planName is string && data.planName.size() <= 80)) &&
              data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
              data.amount is number && data.amount >= 0 &&
              isValidCurrency(data.currency) &&
@@ -92,6 +96,9 @@ service cloud.firestore {
              data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 3650 &&
              data.lastPaymentDateMillis is int && data.lastPaymentDateMillis >= 0 &&
              data.nextPaymentDateMillis is int && data.nextPaymentDateMillis > 0 &&
+             (!('startDateMillis' in data) || (data.startDateMillis is int && data.startDateMillis >= 0)) &&
+             (!('trialEndDateMillis' in data) || (data.trialEndDateMillis is int && data.trialEndDateMillis >= 0)) &&
+             (!('paymentMethodLabel' in data) || (data.paymentMethodLabel is string && data.paymentMethodLabel.size() <= 60)) &&
              data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
              data.notes is string && data.notes.size() <= 500 &&
              data.status in ['ACTIVE', 'CANCELLED'] &&
@@ -106,10 +113,12 @@ service cloud.firestore {
              data.userId == userId &&
              data.userId == request.auth.uid &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             (!('brand' in data) || (data.brand is string && data.brand.size() <= 80)) &&
              data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
              data.imageUri is string && data.imageUri.size() <= 1000 &&
              data.expiryDateMillis is int && data.expiryDateMillis > 0 &&
              data.productionDateMillis is int && data.productionDateMillis >= 0 &&
+             (!('lotNumber' in data) || (data.lotNumber is string && data.lotNumber.size() <= 80)) &&
              data.quantity is int && data.quantity >= 0 && data.quantity <= 10000 &&
              data.notes is string && data.notes.size() <= 500 &&
              data.barcode is string && data.barcode.size() <= 80 &&
@@ -182,10 +191,11 @@ service cloud.firestore {
                            'notes', 'historyEntries', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'productName', 'brand', 'category', 'purchaseDateMillis',
+                           'userId', 'productName', 'brand', 'model', 'category', 'purchaseDateMillis',
                            'warrantyMonths', 'warrantyEndDateMillis', 'price', 'currency',
-                           'storeName', 'serialNumber', 'invoiceUri', 'productImageUri',
-                           'notes', 'historyEntries', 'createdAt', 'updatedAt'
+                           'storeName', 'invoiceNumber', 'serialNumber', 'barcode',
+                           'invoiceUri', 'productImageUri', 'notes', 'historyEntries',
+                           'createdAt', 'updatedAt'
                          ]) &&
                          isValidWarranty(incoming(), userId);
 
@@ -195,10 +205,10 @@ service cloud.firestore {
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'productName', 'brand', 'category', 'purchaseDateMillis',
+                           'productName', 'brand', 'model', 'category', 'purchaseDateMillis',
                            'warrantyMonths', 'warrantyEndDateMillis', 'price', 'currency',
-                           'storeName', 'serialNumber', 'invoiceUri', 'productImageUri',
-                           'notes', 'historyEntries', 'updatedAt'
+                           'storeName', 'invoiceNumber', 'serialNumber', 'barcode',
+                           'invoiceUri', 'productImageUri', 'notes', 'historyEntries', 'updatedAt'
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(itemId);
@@ -217,9 +227,10 @@ service cloud.firestore {
                            'paymentHistory', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'name', 'provider', 'iconKey', 'amount', 'currency',
+                           'userId', 'name', 'provider', 'planName', 'iconKey', 'amount', 'currency',
                            'frequency', 'customIntervalDays', 'lastPaymentDateMillis',
-                           'nextPaymentDateMillis', 'category', 'notes', 'status',
+                           'nextPaymentDateMillis', 'startDateMillis', 'trialEndDateMillis',
+                           'paymentMethodLabel', 'category', 'notes', 'status',
                            'paymentHistory', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidSubscription(incoming(), userId);
@@ -237,8 +248,9 @@ service cloud.firestore {
                              'status', 'paymentHistory', 'updatedAt'
                            ]) ||
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'provider', 'iconKey', 'amount', 'currency', 'frequency',
+                             'name', 'provider', 'planName', 'iconKey', 'amount', 'currency', 'frequency',
                              'customIntervalDays', 'lastPaymentDateMillis', 'nextPaymentDateMillis',
+                             'startDateMillis', 'trialEndDateMillis', 'paymentMethodLabel',
                              'category', 'notes', 'status', 'paymentHistory', 'updatedAt'
                            ])
                          );
@@ -258,8 +270,8 @@ service cloud.firestore {
                            'status', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'name', 'category', 'imageUri', 'expiryDateMillis',
-                           'productionDateMillis', 'quantity', 'notes', 'barcode',
+                           'userId', 'name', 'brand', 'category', 'imageUri', 'expiryDateMillis',
+                           'productionDateMillis', 'lotNumber', 'quantity', 'notes', 'barcode',
                            'status', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidExpiryProduct(incoming(), userId);
@@ -273,8 +285,8 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quantity', 'updatedAt']) ||
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'category', 'imageUri', 'expiryDateMillis',
-                             'productionDateMillis', 'quantity', 'notes', 'barcode',
+                             'name', 'brand', 'category', 'imageUri', 'expiryDateMillis',
+                             'productionDateMillis', 'lotNumber', 'quantity', 'notes', 'barcode',
                              'status', 'updatedAt'
                            ])
                          );

@@ -33,10 +33,44 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+interface TamiraRepositoryPort {
+    fun observeUserProfile(userId: String): Flow<UserProfile?>
+    fun observeWarranties(userId: String): Flow<List<WarrantyItem>>
+    fun observeSubscriptions(userId: String): Flow<List<SubscriptionItem>>
+    fun observeProducts(userId: String): Flow<List<ExpiryProduct>>
+    fun observeNotifications(userId: String): Flow<List<AppNotificationItem>>
+    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit>
+    suspend fun updateUserProfile(
+        displayName: String,
+        currency: CurrencyCode,
+        themeMode: ThemePreference,
+        notificationsEnabled: Boolean,
+        warrantyAlertsEnabled: Boolean,
+        subscriptionAlertsEnabled: Boolean,
+        expiryAlertsEnabled: Boolean,
+        notificationHour: Int,
+        notificationMinute: Int
+    ): Result<Unit>
+    suspend fun updateFcmToken(token: String): Result<Unit>
+    suspend fun saveWarranty(item: WarrantyItem): Result<String>
+    suspend fun deleteWarranty(itemId: String): Result<Unit>
+    suspend fun saveSubscription(item: SubscriptionItem): Result<String>
+    suspend fun confirmSubscriptionPayment(item: SubscriptionItem): Result<Unit>
+    suspend fun toggleSubscriptionStatus(item: SubscriptionItem): Result<Unit>
+    suspend fun deleteSubscription(subscriptionId: String): Result<Unit>
+    suspend fun saveProduct(product: ExpiryProduct): Result<String>
+    suspend fun adjustProductQuantity(productId: String, newQuantity: Long): Result<Unit>
+    suspend fun markProductConsumed(productId: String, consumed: Boolean = true): Result<Unit>
+    suspend fun deleteProduct(productId: String): Result<Unit>
+    suspend fun markNotificationRead(notificationId: String): Result<Unit>
+    suspend fun deleteNotification(notificationId: String): Result<Unit>
+    suspend fun deleteAllUserData(): Result<Unit>
+}
+
 class TamiraRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : TamiraRepositoryPort {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -51,7 +85,7 @@ class TamiraRepository(
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+    override fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         require(userId.isNotBlank()) { "userId boş olamaz" }
         val docRef = userDoc(userId)
         emitAll(
@@ -78,16 +112,16 @@ class TamiraRepository(
         )
     }
 
-    fun observeWarranties(userId: String): Flow<List<WarrantyItem>> =
+    override fun observeWarranties(userId: String): Flow<List<WarrantyItem>> =
         observeSubcollection(userId, "warranties", WarrantyItem::class.java)
 
-    fun observeSubscriptions(userId: String): Flow<List<SubscriptionItem>> =
+    override fun observeSubscriptions(userId: String): Flow<List<SubscriptionItem>> =
         observeSubcollection(userId, "subscriptions", SubscriptionItem::class.java)
 
-    fun observeProducts(userId: String): Flow<List<ExpiryProduct>> =
+    override fun observeProducts(userId: String): Flow<List<ExpiryProduct>> =
         observeSubcollection(userId, "products", ExpiryProduct::class.java)
 
-    fun observeNotifications(userId: String): Flow<List<AppNotificationItem>> =
+    override fun observeNotifications(userId: String): Flow<List<AppNotificationItem>> =
         observeSubcollection(userId, "notifications", AppNotificationItem::class.java)
 
     private fun <T : Any> observeSubcollection(
@@ -116,7 +150,7 @@ class TamiraRepository(
         )
     }
 
-    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
+    override suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
         val path = "users/${user.uid}"
         return try {
             val uid = requireUserId()
@@ -156,7 +190,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun updateUserProfile(
+    override suspend fun updateUserProfile(
         displayName: String,
         currency: CurrencyCode,
         themeMode: ThemePreference,
@@ -206,7 +240,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun updateFcmToken(token: String): Result<Unit> {
+    override suspend fun updateFcmToken(token: String): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.success(Unit)
         val cleanToken = token.trim().take(500)
         if (cleanToken.isEmpty()) return Result.success(Unit)
@@ -229,7 +263,7 @@ class TamiraRepository(
 
     // --- WARRANTIES ---
 
-    suspend fun saveWarranty(item: WarrantyItem): Result<String> {
+    override suspend fun saveWarranty(item: WarrantyItem): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/warranties"
         return try {
             val uid = requireUserId()
@@ -258,6 +292,7 @@ class TamiraRepository(
                     "userId" to uid,
                     "productName" to cleanName,
                     "brand" to item.brand.trim().take(80),
+                    "model" to item.model.trim().take(100),
                     "category" to item.category.trim().ifEmpty { "Diğer" }.take(60),
                     "purchaseDateMillis" to item.purchaseDateMillis,
                     "warrantyMonths" to months,
@@ -265,7 +300,9 @@ class TamiraRepository(
                     "price" to item.price.coerceAtLeast(0.0),
                     "currency" to CurrencyCode.fromRaw(item.currency).code,
                     "storeName" to item.storeName.trim().take(100),
+                    "invoiceNumber" to item.invoiceNumber.trim().take(80),
                     "serialNumber" to item.serialNumber.trim().take(100),
+                    "barcode" to item.barcode.trim().take(80),
                     "invoiceUri" to item.invoiceUri.trim().take(1000),
                     "productImageUri" to item.productImageUri.trim().take(1000),
                     "notes" to item.notes.trim().take(500),
@@ -278,6 +315,7 @@ class TamiraRepository(
                 val payload = mapOf(
                     "productName" to cleanName,
                     "brand" to item.brand.trim().take(80),
+                    "model" to item.model.trim().take(100),
                     "category" to item.category.trim().ifEmpty { "Diğer" }.take(60),
                     "purchaseDateMillis" to item.purchaseDateMillis,
                     "warrantyMonths" to months,
@@ -285,7 +323,9 @@ class TamiraRepository(
                     "price" to item.price.coerceAtLeast(0.0),
                     "currency" to CurrencyCode.fromRaw(item.currency).code,
                     "storeName" to item.storeName.trim().take(100),
+                    "invoiceNumber" to item.invoiceNumber.trim().take(80),
                     "serialNumber" to item.serialNumber.trim().take(100),
+                    "barcode" to item.barcode.trim().take(80),
                     "invoiceUri" to item.invoiceUri.trim().take(1000),
                     "productImageUri" to item.productImageUri.trim().take(1000),
                     "notes" to item.notes.trim().take(500),
@@ -303,7 +343,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun deleteWarranty(itemId: String): Result<Unit> {
+    override suspend fun deleteWarranty(itemId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/warranties/$itemId"
         return try {
             val uid = requireUserId()
@@ -322,7 +362,7 @@ class TamiraRepository(
 
     // --- SUBSCRIPTIONS ---
 
-    suspend fun saveSubscription(item: SubscriptionItem): Result<String> {
+    override suspend fun saveSubscription(item: SubscriptionItem): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/subscriptions"
         return try {
             val uid = requireUserId()
@@ -349,6 +389,7 @@ class TamiraRepository(
                     "userId" to uid,
                     "name" to cleanName,
                     "provider" to item.provider.trim().take(100),
+                    "planName" to item.planName.trim().take(80),
                     "iconKey" to item.iconKey.trim().ifEmpty { "default" }.take(40),
                     "amount" to item.amount.coerceAtLeast(0.0),
                     "currency" to currency.code,
@@ -356,6 +397,9 @@ class TamiraRepository(
                     "customIntervalDays" to customDays,
                     "lastPaymentDateMillis" to item.lastPaymentDateMillis.coerceAtLeast(0L),
                     "nextPaymentDateMillis" to item.nextPaymentDateMillis,
+                    "startDateMillis" to item.startDateMillis.coerceAtLeast(0L),
+                    "trialEndDateMillis" to item.trialEndDateMillis.coerceAtLeast(0L),
+                    "paymentMethodLabel" to item.paymentMethodLabel.trim().take(60),
                     "category" to item.category.trim().ifEmpty { "Diğer" }.take(60),
                     "notes" to item.notes.trim().take(500),
                     "status" to status.name,
@@ -368,6 +412,7 @@ class TamiraRepository(
                 val payload = mapOf(
                     "name" to cleanName,
                     "provider" to item.provider.trim().take(100),
+                    "planName" to item.planName.trim().take(80),
                     "iconKey" to item.iconKey.trim().ifEmpty { "default" }.take(40),
                     "amount" to item.amount.coerceAtLeast(0.0),
                     "currency" to currency.code,
@@ -375,6 +420,9 @@ class TamiraRepository(
                     "customIntervalDays" to customDays,
                     "lastPaymentDateMillis" to item.lastPaymentDateMillis.coerceAtLeast(0L),
                     "nextPaymentDateMillis" to item.nextPaymentDateMillis,
+                    "startDateMillis" to item.startDateMillis.coerceAtLeast(0L),
+                    "trialEndDateMillis" to item.trialEndDateMillis.coerceAtLeast(0L),
+                    "paymentMethodLabel" to item.paymentMethodLabel.trim().take(60),
                     "category" to item.category.trim().ifEmpty { "Diğer" }.take(60),
                     "notes" to item.notes.trim().take(500),
                     "status" to status.name,
@@ -392,7 +440,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun confirmSubscriptionPayment(item: SubscriptionItem): Result<Unit> {
+    override suspend fun confirmSubscriptionPayment(item: SubscriptionItem): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/subscriptions/${item.id}"
         return try {
             val uid = requireUserId()
@@ -425,7 +473,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun toggleSubscriptionStatus(item: SubscriptionItem): Result<Unit> {
+    override suspend fun toggleSubscriptionStatus(item: SubscriptionItem): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/subscriptions/${item.id}"
         return try {
             val uid = requireUserId()
@@ -452,7 +500,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun deleteSubscription(subscriptionId: String): Result<Unit> {
+    override suspend fun deleteSubscription(subscriptionId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/subscriptions/$subscriptionId"
         return try {
             val uid = requireUserId()
@@ -471,7 +519,7 @@ class TamiraRepository(
 
     // --- EXPIRY PRODUCTS ---
 
-    suspend fun saveProduct(product: ExpiryProduct): Result<String> {
+    override suspend fun saveProduct(product: ExpiryProduct): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/products"
         return try {
             val uid = requireUserId()
@@ -489,10 +537,12 @@ class TamiraRepository(
                 val payload = mapOf(
                     "userId" to uid,
                     "name" to cleanName,
+                    "brand" to product.brand.trim().take(80),
                     "category" to product.category.trim().ifEmpty { "Diğer" }.take(60),
                     "imageUri" to product.imageUri.trim().take(1000),
                     "expiryDateMillis" to product.expiryDateMillis,
                     "productionDateMillis" to product.productionDateMillis.coerceAtLeast(0L),
+                    "lotNumber" to product.lotNumber.trim().take(80),
                     "quantity" to qty,
                     "notes" to product.notes.trim().take(500),
                     "barcode" to product.barcode.trim().take(80),
@@ -504,10 +554,12 @@ class TamiraRepository(
             } else {
                 val payload = mapOf(
                     "name" to cleanName,
+                    "brand" to product.brand.trim().take(80),
                     "category" to product.category.trim().ifEmpty { "Diğer" }.take(60),
                     "imageUri" to product.imageUri.trim().take(1000),
                     "expiryDateMillis" to product.expiryDateMillis,
                     "productionDateMillis" to product.productionDateMillis.coerceAtLeast(0L),
+                    "lotNumber" to product.lotNumber.trim().take(80),
                     "quantity" to qty,
                     "notes" to product.notes.trim().take(500),
                     "barcode" to product.barcode.trim().take(80),
@@ -525,7 +577,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun adjustProductQuantity(productId: String, newQuantity: Long): Result<Unit> {
+    override suspend fun adjustProductQuantity(productId: String, newQuantity: Long): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/products/$productId"
         return try {
             val uid = requireUserId()
@@ -547,7 +599,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun markProductConsumed(productId: String, consumed: Boolean = true): Result<Unit> {
+    override suspend fun markProductConsumed(productId: String, consumed: Boolean): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/products/$productId"
         return try {
             val uid = requireUserId()
@@ -570,7 +622,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun deleteProduct(productId: String): Result<Unit> {
+    override suspend fun deleteProduct(productId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/products/$productId"
         return try {
             val uid = requireUserId()
@@ -625,7 +677,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun markNotificationRead(notificationId: String): Result<Unit> {
+    override suspend fun markNotificationRead(notificationId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/notifications/$notificationId"
         return try {
             val uid = requireUserId()
@@ -647,7 +699,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun deleteNotification(notificationId: String): Result<Unit> {
+    override suspend fun deleteNotification(notificationId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/notifications/$notificationId"
         return try {
             val uid = requireUserId()
@@ -664,7 +716,7 @@ class TamiraRepository(
         }
     }
 
-    suspend fun deleteAllUserData(): Result<Unit> {
+    override suspend fun deleteAllUserData(): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()

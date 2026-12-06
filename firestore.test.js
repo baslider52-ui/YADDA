@@ -291,3 +291,84 @@ test("Products & Notifications: create, mark consumed, mark read, and future tim
     })
   );
 });
+
+test("AI & Barcode extended fields: owner create/update succeeds; cross-user fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate(5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("warranties").doc("war_ai").set({
+      userId: ALICE_UID,
+      productName: "Dyson V15",
+      brand: "Dyson",
+      model: "Detect Absolute",
+      category: "Küçük Ev Aletleri",
+      purchaseDateMillis: 1796470000000,
+      warrantyMonths: 24,
+      warrantyEndDateMillis: 1859630000000,
+      price: 29999.0,
+      currency: "TRY",
+      storeName: "MediaMarkt",
+      invoiceNumber: "MM-2026-9812",
+      serialNumber: "DY-123",
+      barcode: "5025155052501",
+      invoiceUri: "",
+      productImageUri: "",
+      notes: "",
+      historyEntries: ["2026-12-05|Yapay zekâ ile eklendi"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("subscriptions").doc("sub_ai").set({
+      userId: ALICE_UID,
+      name: "Spotify Premium",
+      provider: "Spotify",
+      planName: "Bireysel",
+      iconKey: "spotify",
+      amount: 99.99,
+      currency: "TRY",
+      frequency: "MONTHLY",
+      customIntervalDays: 30,
+      lastPaymentDateMillis: 0,
+      nextPaymentDateMillis: 1799990000000,
+      startDateMillis: 1796470000000,
+      trialEndDateMillis: 0,
+      paymentMethodLabel: "Kredi Kartı",
+      category: "Müzik",
+      notes: "",
+      status: "ACTIVE",
+      paymentHistory: ["2026-12-05|99.99|TRY|Abonelik eklendi"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("products").doc("prod_scan").set({
+      userId: ALICE_UID,
+      name: "Pınar Tam Yağlı Süt",
+      brand: "Pınar",
+      category: "İçecek",
+      imageUri: "",
+      expiryDateMillis: 1809990000000,
+      productionDateMillis: 0,
+      lotNumber: "LOT-2026A",
+      quantity: 2,
+      notes: "",
+      barcode: "8690504012345",
+      status: "ACTIVE",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user access denied
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("products").doc("prod_scan").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("warranties").doc("war_ai").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("subscriptions").doc("sub_ai").get());
+});
+

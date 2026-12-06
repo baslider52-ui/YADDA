@@ -5,7 +5,7 @@ on:
     branches:
       - '**'
     tags:
-      - 'v*.*.*'
+      - 'v.*.*.*'
   workflow_dispatch:
 
 concurrency:
@@ -17,12 +17,14 @@ permissions:
 
 jobs:
   build-apk:
-    name: Test ve APK Oluştur
+    name: Test, Sürümleme ve APK Oluştur
     runs-on: ubuntu-latest
 
     steps:
-      - name: Depoyu indir
+      - name: Depoyu ve tüm etiketleri indir
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Tanılama ve proje kök dizinini bul
         id: diag
@@ -56,6 +58,14 @@ jobs:
           fi
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "Tespit edilen Gradle sürümü: $GRADLE_VERSION"
+
+      - name: Sürüm algoritması testlerini çalıştır ve sonraki sürümü hesapla
+        id: meta
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --test .github/scripts/versioning.test.mjs
+          node .github/scripts/versioning.mjs
 
       - name: JDK 21 kur
         uses: actions/setup-java@v6
@@ -135,23 +145,26 @@ jobs:
             echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
             echo "Release keystore (alias: upload) doğrulandı."
           else
-            if [[ "$GITHUB_REF_NAME_VAL" == refs/tags/v* ]]; then
+            if [[ "$GITHUB_REF_NAME_VAL" == refs/tags/v.* ]]; then
               echo "HATA: Sürüm etiketi yayınlamak için ANDROID_KEYSTORE_BASE64, STORE_PASSWORD ve KEY_PASSWORD secretları gereklidir."
               exit 1
             fi
             echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
-            echo "Release signing secretları tanımlı değil; dal gönderimi için Debug APK oluşturulacak."
+            echo "Release signing secretları tanımlı değil; Debug APK oluşturulacak."
           fi
 
       - name: Birim testlerini çalıştır
         working-directory: ${{ steps.diag.outputs.project_dir }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --info --console=plain
+        run: >
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --info --console=plain
+          -PyaddaVersionName=${{ steps.meta.outputs.version_name }}
+          -PyaddaVersionCode=${{ steps.meta.outputs.version_code }}
 
       - name: Test raporlarını yükle (Başarısız olsa bile)
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: YADDA-test-reports-${{ github.run_number }}
+          name: YADDA-test-reports-${{ steps.meta.outputs.tag }}-build-${{ github.run_number }}
           path: |
             ${{ steps.diag.outputs.project_dir }}/app/build/reports/tests/testDebugUnitTest/
             ${{ steps.diag.outputs.project_dir }}/app/build/test-results/testDebugUnitTest/
@@ -162,13 +175,15 @@ jobs:
         if: steps.signing.outputs.has_release_signing != 'true'
         working-directory: ${{ steps.diag.outputs.project_dir }}
         run: |
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+            -PyaddaVersionName=${{ steps.meta.outputs.version_name }} \
+            -PyaddaVersionCode=${{ steps.meta.outputs.version_code }}
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_PATH"
           mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
-          cp "$APK_PATH" "${{ github.workspace }}/dist/YADDA-debug.apk"
-          cp "$APK_PATH" "${{ github.workspace }}/dist-release/YADDA-debug.apk"
-          ls -lh "${{ github.workspace }}/dist/YADDA-debug.apk"
+          cp "$APK_PATH" "${{ github.workspace }}/dist/${{ steps.meta.outputs.debug_apk_filename }}"
+          cp "$APK_PATH" "${{ github.workspace }}/dist-release/${{ steps.meta.outputs.debug_apk_filename }}"
+          ls -lh "${{ github.workspace }}/dist/${{ steps.meta.outputs.debug_apk_filename }}"
 
       - name: İmzalı Release APK oluştur ve doğrula
         if: steps.signing.outputs.has_release_signing == 'true'
@@ -178,7 +193,9 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+            -PyaddaVersionName=${{ steps.meta.outputs.version_name }} \
+            -PyaddaVersionCode=${{ steps.meta.outputs.version_code }}
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK_PATH"
           APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
@@ -188,47 +205,36 @@ jobs:
             jarsigner -verify "$APK_PATH" >/dev/null
           fi
           mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
-          cp "$APK_PATH" "${{ github.workspace }}/dist/YADDA-release.apk"
-          cp "$APK_PATH" "${{ github.workspace }}/dist-release/YADDA-release.apk"
-          ls -lh "${{ github.workspace }}/dist/YADDA-release.apk"
+          cp "$APK_PATH" "${{ github.workspace }}/dist/${{ steps.meta.outputs.apk_filename }}"
+          cp "$APK_PATH" "${{ github.workspace }}/dist-release/${{ steps.meta.outputs.apk_filename }}"
+          ls -lh "${{ github.workspace }}/dist/${{ steps.meta.outputs.apk_filename }}"
 
       - name: APK dosyasını Actions Artifacts olarak yükle
         uses: actions/upload-artifact@v7
         with:
-          name: YADDA-APK-build-${{ github.run_number }}
+          name: YADDA-${{ steps.meta.outputs.tag }}-apk
           path: dist/*.apk
           retention-days: 30
 
-      - name: Sürüm bilgilerini hazırla
-        id: meta
-        run: |
-          TAG="${GITHUB_REF_NAME:-v1.0.0}"
-          VERSION_NAME="${TAG#v}"
-          VERSION_NAME="${VERSION_NAME%%+*}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-
-      - name: Son APK'yı GitHub Releases (latest-build) içine yükle
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+      - name: GitHub Release oluştur (Debug ön yayın - İmza secretları yoksa)
+        if: steps.signing.outputs.has_release_signing != 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: latest-build
+          tag_name: ${{ steps.meta.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: "YADDA Otomatik APK (Build #${{ github.run_number }})"
-          body: |
-            Google AI Studio / GitHub gönderimi sonrası otomatik test edilip oluşturulan YADDA APK dosyası.
-            Commit: ${{ github.sha }}
+          name: "YADDA ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
           prerelease: true
           files: |
             dist-release/*.apk
 
-      - name: Resmi GitHub Release oluştur (v*.*.* etiketi için)
+      - name: Resmi GitHub Release oluştur (İmzalı APK)
         id: gh_release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.signing.outputs.has_release_signing == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: "YADDA ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           prerelease: false
@@ -236,11 +242,12 @@ jobs:
             dist-release/*.apk
 
       - name: FCM app_updates bildirimini tetikle (Resmi sürümde)
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.signing.outputs.has_release_signing == 'true'
         env:
           WEBHOOK_URL: ${{ secrets.FIREBASE_UPDATE_WEBHOOK_URL }}
           WEBHOOK_SECRET: ${{ secrets.UPDATE_WEBHOOK_SECRET }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           RELEASE_URL: ${{ steps.gh_release.outputs.url }}
           PUBLISHED_AT: ${{ steps.meta.outputs.published_at }}
         run: |
@@ -251,4 +258,4 @@ jobs:
           curl -fsS -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "x-webhook-secret: $WEBHOOK_SECRET" \
-            -d "{\"versionName\":\"$VERSION_NAME\",\"releaseNotes\":\"YADDA v$VERSION_NAME kullanıma hazır.\",\"releaseUrl\":\"$RELEASE_URL\",\"publishedAt\":\"$PUBLISHED_AT\"}"
+            -d "{\"versionName\":\"$VERSION_NAME\",\"versionCode\":\"$VERSION_CODE\",\"releaseNotes\":\"YADDA $VERSION_NAME kullanıma hazır.\",\"releaseUrl\":\"$RELEASE_URL\",\"publishedAt\":\"$PUBLISHED_AT\"}"

@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
@@ -58,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -80,6 +83,7 @@ import com.example.data.model.ExpiryStatus
 import com.example.data.model.ProductStatus
 import com.example.data.model.TamiraCategories
 import com.example.data.model.UiState
+import com.example.ui.components.AiAutoFillTriggerCard
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.StatusPill
@@ -88,11 +92,14 @@ import com.example.ui.components.YaddaHandLoader
 import com.example.ui.components.rememberCameraCaptureLauncher
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalTamiraColors
+import com.example.ui.viewmodel.BarcodePrefillData
 
 @Composable
 fun ExpiryListScreen(
     productsState: UiState<List<ExpiryProduct>>,
     onAddProduct: () -> Unit,
+    onOpenAiAutoFill: () -> Unit = {},
+    onOpenBarcodeScanner: () -> Unit = {},
     onOpenDetail: (String) -> Unit,
     onAdjustQuantity: (ExpiryProduct, Int) -> Unit,
     onMarkConsumed: (ExpiryProduct, Boolean) -> Unit
@@ -136,6 +143,27 @@ fun ExpiryListScreen(
                         .fillMaxWidth()
                         .testTag("expiry_search_input")
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onOpenAiAutoFill,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Yapay Zekâ")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenBarcodeScanner,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Barkod Tara")
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
@@ -194,6 +222,8 @@ fun ExpiryListScreen(
                             val q = searchQuery.trim().lowercase()
                             val matchesSearch = q.isEmpty() ||
                                 p.name.lowercase().contains(q) ||
+                                p.brand.lowercase().contains(q) ||
+                                p.lotNumber.lowercase().contains(q) ||
                                 p.barcode.lowercase().contains(q)
                             matchesTab && matchesCat && matchesSearch
                         }.sortedBy { it.expiryDateMillis }
@@ -475,9 +505,15 @@ fun ExpiryDetailScreen(
                         StatusPill(label = status.label, textColor = statusColor, containerColor = statusContainer)
                     }
 
+                    if (product.brand.isNotBlank()) {
+                        DetailKeyValue("Marka", product.brand)
+                    }
                     DetailKeyValue("Son Kullanma Tarihi", "${DateUtils.formatDateTr(product.expiryDateMillis)} (${DateUtils.formatDaysRemainingTr(days)})")
                     if (product.productionDateMillis > 0L) {
                         DetailKeyValue("Üretim Tarihi", DateUtils.formatDateTr(product.productionDateMillis))
+                    }
+                    if (product.lotNumber.isNotBlank()) {
+                        DetailKeyValue("Parti / Lot No", product.lotNumber)
                     }
                     DetailKeyValue("Adet", "${product.quantity}")
                     if (product.barcode.isNotBlank()) {
@@ -521,10 +557,15 @@ fun ExpiryDetailScreen(
 fun ExpiryFormScreen(
     existing: ExpiryProduct?,
     isBusy: Boolean,
+    barcodePrefill: BarcodePrefillData? = null,
+    onConsumeBarcodePrefill: () -> Unit = {},
+    onOpenAiAutoFill: () -> Unit = {},
+    onOpenBarcodeScanner: () -> Unit = {},
     onBack: () -> Unit,
     onSave: (ExpiryProduct) -> Unit
 ) {
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
+    var brand by remember(existing) { mutableStateOf(existing?.brand.orEmpty()) }
     var category by remember(existing) { mutableStateOf(existing?.category ?: TamiraCategories.expiryCategories.first()) }
     var imageUri by remember(existing) { mutableStateOf(existing?.imageUri.orEmpty()) }
     var expiryDateMillis by remember(existing) {
@@ -536,12 +577,25 @@ fun ExpiryFormScreen(
     var productionDateMillis by remember(existing) {
         mutableLongStateOf(existing?.productionDateMillis ?: 0L)
     }
+    var lotNumber by remember(existing) { mutableStateOf(existing?.lotNumber.orEmpty()) }
     var quantity by remember(existing) { mutableIntStateOf(existing?.quantity?.toInt() ?: 1) }
     var barcode by remember(existing) { mutableStateOf(existing?.barcode.orEmpty()) }
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
 
     var pickingExpiry by remember { mutableStateOf(false) }
     var pickingProduction by remember { mutableStateOf(false) }
+
+    LaunchedEffect(barcodePrefill) {
+        if (barcodePrefill != null) {
+            if (barcodePrefill.barcode.isNotBlank()) barcode = barcodePrefill.barcode
+            if (name.isBlank() && barcodePrefill.productName.isNotBlank()) name = barcodePrefill.productName
+            if (brand.isBlank() && barcodePrefill.brand.isNotBlank()) brand = barcodePrefill.brand
+            if (barcodePrefill.category in TamiraCategories.expiryCategories) category = barcodePrefill.category
+            if (imageUri.isBlank() && barcodePrefill.imageUrl.isNotBlank()) imageUri = barcodePrefill.imageUrl
+            if (notes.isBlank() && barcodePrefill.notes.isNotBlank()) notes = barcodePrefill.notes
+            onConsumeBarcodePrefill()
+        }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -572,6 +626,14 @@ fun ExpiryFormScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (existing == null) {
+                AiAutoFillTriggerCard(
+                    onClick = onOpenAiAutoFill,
+                    subtitle = "Ürün etiketi veya SKT fotoğrafından ürün adı ve tarihi otomatik çıkar.",
+                    testTag = "expiry_ai_autofill_button"
+                )
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { launchCamera() },
@@ -614,6 +676,23 @@ fun ExpiryFormScreen(
                     .fillMaxWidth()
                     .testTag("expiry_name_input")
             )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = brand,
+                    onValueChange = { brand = it },
+                    label = { Text("Marka (İsteğe Bağlı)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = lotNumber,
+                    onValueChange = { lotNumber = it },
+                    label = { Text("Parti / Lot No") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Text("Kategori", style = MaterialTheme.typography.titleSmall)
             Row(
@@ -680,14 +759,31 @@ fun ExpiryFormScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = barcode,
-                onValueChange = { barcode = it },
-                label = { Text("Barkod (İsteğe Bağlı)") },
-                leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
-                singleLine = true,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
-            )
+            ) {
+                OutlinedTextField(
+                    value = barcode,
+                    onValueChange = { barcode = it },
+                    label = { Text("Barkod") },
+                    leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onOpenBarcodeScanner,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(54.dp)
+                        .testTag("expiry_scan_barcode_button")
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Barkod Tara")
+                    Spacer(Modifier.width(6.dp))
+                    Text("Barkod Tara")
+                }
+            }
 
             OutlinedTextField(
                 value = notes,
@@ -705,10 +801,12 @@ fun ExpiryFormScreen(
                             id = existing?.id.orEmpty(),
                             userId = existing?.userId.orEmpty(),
                             name = name,
+                            brand = brand,
                             category = category,
                             imageUri = imageUri,
                             expiryDateMillis = expiryDateMillis,
                             productionDateMillis = productionDateMillis,
+                            lotNumber = lotNumber,
                             quantity = quantity.toLong(),
                             notes = notes,
                             barcode = barcode,
