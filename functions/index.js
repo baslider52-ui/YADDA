@@ -52,8 +52,15 @@ exports.notifyAppUpdate = onRequest(
       return;
     }
 
-    const cleanVersion = versionName.trim().slice(0, 40);
-    const cleanNotes = String(releaseNotes || "Yeni özellikler ve iyileştirmeler hazır.")
+    let cleanVersion = versionName.trim().slice(0, 40);
+    if (/^\.\d+\.\d+\.\d+$/.test(cleanVersion)) {
+      cleanVersion = `v${cleanVersion}`;
+    }
+    if (!/^v\.\d+\.\d+\.\d+$/.test(cleanVersion)) {
+      res.status(400).json({ error: `Invalid versionName format: ${cleanVersion}` });
+      return;
+    }
+    const cleanNotes = String(releaseNotes || `YADDA ${cleanVersion} kullanıma hazır.`)
       .trim()
       .slice(0, 300);
 
@@ -68,6 +75,7 @@ exports.notifyAppUpdate = onRequest(
         category: "APP_UPDATE",
         versionName: cleanVersion,
         versionCode: String(versionCode || ""),
+        releaseNotes: cleanNotes,
         releaseUrl: String(releaseUrl || ""),
         publishedAt: String(publishedAt || ""),
         dedupeKey: `app_update_${cleanVersion}`,

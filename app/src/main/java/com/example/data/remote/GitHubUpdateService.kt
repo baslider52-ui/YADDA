@@ -2,10 +2,14 @@ package com.example.data.remote
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.example.BuildConfig
 import com.example.core.util.YaddaVersion
 import com.squareup.moshi.Json
@@ -40,8 +44,11 @@ import java.io.RandomAccessFile
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipFile
 import kotlin.coroutines.coroutineContext
 
 @JsonClass(generateAdapter = true)
@@ -65,7 +72,10 @@ data class GitHubReleaseDto(
 )
 
 interface GitHubReleasesApi {
-    @Headers("Accept: application/vnd.github+json")
+    @Headers(
+        "Accept: application/vnd.github+json",
+        "Cache-Control: no-cache"
+    )
     @GET("repos/{owner}/{repo}/releases/latest")
     suspend fun getLatestRelease(
         @Path("owner") owner: String,
@@ -102,9 +112,159 @@ sealed interface UpdateCheckResult {
     data class Error(val message: String) : UpdateCheckResult
 }
 
+sealed interface ApkVerificationResult {
+    data class Valid(
+        val packageName: String,
+        val versionCode: Long,
+        val certSha256Set: Set<String>
+    ) : ApkVerificationResult
+
+    data class Invalid(
+        val message: String,
+        val isSignatureMismatch: Boolean = false
+    ) : ApkVerificationResult
+}
+
+fun interface ApkIntegrityVerifier {
+    fun verify(context: Context, apkFile: File, expectedSizeBytes: Long): ApkVerificationResult
+}
+
+object DefaultApkIntegrityVerifier : ApkIntegrityVerifier {
+    override fun verify(context: Context, apkFile: File, expectedSizeBytes: Long): ApkVerificationResult {
+        if (!apkFile.exists() || !apkFile.isFile || apkFile.length() <= 0L) {
+            return ApkVerificationResult.Invalid("İndirilen APK dosyası bulunamadı veya boş.")
+        }
+        if (expectedSizeBytes > 0L && apkFile.length() != expectedSizeBytes) {
+            return ApkVerificationResult.Invalid(
+                "İndirilen APK boyutu doğrulanamadı (beklenen: $expectedSizeBytes, indirilen: ${apkFile.length()} bayt)."
+            )
+        }
+
+        val hasManifest = runCatching {
+            ZipFile(apkFile).use { zip ->
+                zip.getEntry("AndroidManifest.xml") != null
+            }
+        }.getOrElse { false }
+
+        if (!hasManifest) {
+            return ApkVerificationResult.Invalid("İndirilen dosya geçerli bir Android APK arşivi değil.")
+        }
+
+        val pm = context.packageManager
+        val installedPkg = getInstalledPackageWithSigners(pm, context.packageName)
+        val archivePkg = getArchivePackageWithSigners(pm, apkFile.absolutePath)
+            ?: return ApkVerificationResult.Invalid("İndirilen APK paket bilgileri okunamadı veya dosya bozuk.")
+
+        if (archivePkg.packageName != context.packageName) {
+            return ApkVerificationResult.Invalid(
+                "İndirilen APK paket adı (${archivePkg.packageName ?: "bilinmiyor"}) mevcut uygulamayla (${context.packageName}) eşleşmiyor."
+            )
+        }
+
+        val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archivePkg)
+        if (archiveVersionCode > 0L && archiveVersionCode < BuildConfig.VERSION_CODE.toLong()) {
+            return ApkVerificationResult.Invalid(
+                "İndirilen APK sürüm kodu ($archiveVersionCode), mevcut kurulu sürümden (${BuildConfig.VERSION_CODE}) daha eski."
+            )
+        }
+
+        val installedCerts = installedPkg?.let { extractSignerSha256Set(it) }.orEmpty()
+        val archiveCerts = extractSignerSha256Set(archivePkg)
+
+        if (installedCerts.isNotEmpty()) {
+            if (archiveCerts.isEmpty()) {
+                return ApkVerificationResult.Invalid(
+                    "İndirilen APK'nın imza sertifikası doğrulanamadı. Güvenlik nedeniyle kurulum durduruldu.",
+                    isSignatureMismatch = true
+                )
+            }
+            if (installedCerts.intersect(archiveCerts).isEmpty()) {
+                return ApkVerificationResult.Invalid(
+                    "İndirilen APK'nın imza sertifikası mevcut kurulumla uyuşmuyor. Veri kaybını önlemek için kurulum durduruldu.",
+                    isSignatureMismatch = true
+                )
+            }
+        }
+
+        return ApkVerificationResult.Valid(
+            packageName = archivePkg.packageName.orEmpty(),
+            versionCode = archiveVersionCode,
+            certSha256Set = archiveCerts
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledPackageWithSigners(pm: PackageManager, packageName: String): PackageInfo? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        packageName,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    )
+                } else {
+                    pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                }
+                if (info.signingInfo != null) {
+                    info
+                } else {
+                    pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                }
+            } else {
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getArchivePackageWithSigners(pm: PackageManager, archivePath: String): PackageInfo? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(
+                        archivePath,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    )
+                } else {
+                    pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNING_CERTIFICATES)
+                }
+                if (info != null && info.signingInfo != null) {
+                    info
+                } else {
+                    pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNATURES) ?: info
+                }
+            } else {
+                pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSignerSha256Set(packageInfo: PackageInfo): Set<String> {
+        val signatures = mutableListOf<Signature>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo.signingInfo?.let { info ->
+                info.apkContentsSigners?.let { signatures.addAll(it) }
+                info.signingCertificateHistory?.let { signatures.addAll(it) }
+            }
+        }
+        if (signatures.isEmpty()) {
+            packageInfo.signatures?.let { signatures.addAll(it) }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        return signatures.mapNotNull { sig ->
+            val bytes = sig.toByteArray()
+            if (bytes.isEmpty()) null else digest.digest(bytes).joinToString(":") { "%02X".format(it) }
+        }.toSet()
+    }
+}
+
 private class RangeUnsupportedException : Exception()
 
-class GitHubUpdateService {
+class GitHubUpdateService(
+    apiBaseUrl: String = DEFAULT_GITHUB_API_BASE_URL,
+    private val apkVerifier: ApkIntegrityVerifier = DefaultApkIntegrityVerifier
+) {
     private val ipv4FirstDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val addresses = Dns.SYSTEM.lookup(hostname)
@@ -135,14 +295,20 @@ class GitHubUpdateService {
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
+    private val normalizedBaseUrl = if (apiBaseUrl.endsWith("/")) apiBaseUrl else "$apiBaseUrl/"
+
     private val api: GitHubReleasesApi = Retrofit.Builder()
-        .baseUrl("https://api.github.com/")
+        .baseUrl(normalizedBaseUrl)
         .client(okHttpClient)
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
         .create(GitHubReleasesApi::class.java)
 
-    suspend fun checkForUpdate(repoSlug: String): UpdateCheckResult = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(
+        repoSlug: String,
+        localVersionName: String = BuildConfig.VERSION_NAME,
+        localVersionCode: Int = BuildConfig.VERSION_CODE
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
         val parts = repoSlug.trim().removePrefix("https://github.com/").trim('/').split('/')
         if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) {
             return@withContext UpdateCheckResult.NotConfigured
@@ -156,17 +322,21 @@ class GitHubUpdateService {
                 return@withContext UpdateCheckResult.UpToDate
             }
             val parsed = parseRelease(dto)
-            if (isNewerVersion(
+            if (!isNewerVersion(
                     remoteVersionName = parsed.versionName,
                     remoteVersionCode = parsed.versionCode,
-                    localVersionName = BuildConfig.VERSION_NAME,
-                    localVersionCode = BuildConfig.VERSION_CODE
+                    localVersionName = localVersionName,
+                    localVersionCode = localVersionCode
                 )
             ) {
-                UpdateCheckResult.UpdateAvailable(parsed)
-            } else {
-                UpdateCheckResult.UpToDate
+                return@withContext UpdateCheckResult.UpToDate
             }
+            if (parsed.apkDownloadUrl.isNullOrBlank()) {
+                return@withContext UpdateCheckResult.Error(
+                    "Yeni sürüm (${parsed.versionName}) bulundu ancak indirilebilir geçerli bir APK dosyası bulunamadı."
+                )
+            }
+            UpdateCheckResult.UpdateAvailable(parsed)
         } catch (e: Exception) {
             UpdateCheckResult.Error(e.localizedMessage ?: "GitHub sürüm kontrolü başarısız oldu.")
         }
@@ -181,12 +351,24 @@ class GitHubUpdateService {
         }
     }
 
+    fun clearAllUpdateFiles(context: Context) {
+        val updatesDir = File(context.cacheDir, "updates")
+        updatesDir.listFiles()?.forEach { file ->
+            runCatching { file.delete() }
+        }
+    }
+
     fun downloadApk(
         context: Context,
         downloadUrl: String,
         versionTag: String = "latest",
         expectedSizeBytes: Long = 0L
     ): Flow<ApkDownloadState> = channelFlow {
+        if (!isValidApkDownloadUrl(downloadUrl)) {
+            send(ApkDownloadState.Failed("Geçersiz APK indirme bağlantısı."))
+            return@channelFlow
+        }
+
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeTag = versionTag.ifBlank { "latest" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val targetFile = File(updatesDir, "yadda-$safeTag.apk")
@@ -199,15 +381,26 @@ class GitHubUpdateService {
             }
         }
 
-        // Instant cache hit if this exact release APK is already completely downloaded
+        // Instant cache hit ONLY if cached file exists, matches size, and passes APK + signature verification
         val isCompleteCachedFile = targetFile.exists() && if (expectedSizeBytes > 0L) {
             targetFile.length() == expectedSizeBytes
         } else {
             targetFile.length() > 100_000L
         }
         if (isCompleteCachedFile) {
-            send(ApkDownloadState.Completed(targetFile))
-            return@channelFlow
+            when (val cachedCheck = apkVerifier.verify(context, targetFile, expectedSizeBytes)) {
+                is ApkVerificationResult.Valid -> {
+                    send(ApkDownloadState.Completed(targetFile))
+                    return@channelFlow
+                }
+                is ApkVerificationResult.Invalid -> {
+                    runCatching { targetFile.delete() }
+                    if (cachedCheck.isSignatureMismatch) {
+                        send(ApkDownloadState.Failed(cachedCheck.message))
+                        return@channelFlow
+                    }
+                }
+            }
         }
 
         if (partFile.exists()) partFile.delete()
@@ -243,6 +436,16 @@ class GitHubUpdateService {
                         trySend(ApkDownloadState.Downloading(percent, downloaded, total, speed))
                     }
                 )
+            }
+
+            val finalExpectedSize = expectedSizeBytes.takeIf { it > 0L } ?: probe.totalBytes
+            when (val verification = apkVerifier.verify(context, partFile, finalExpectedSize)) {
+                is ApkVerificationResult.Invalid -> {
+                    runCatching { partFile.delete() }
+                    send(ApkDownloadState.Failed(verification.message))
+                    return@channelFlow
+                }
+                is ApkVerificationResult.Valid -> Unit
             }
 
             if (targetFile.exists()) targetFile.delete()
@@ -417,39 +620,74 @@ class GitHubUpdateService {
         }
     }
 
+    fun verifyApkBeforeInstall(context: Context, apkFile: File): ApkVerificationResult {
+        return apkVerifier.verify(context, apkFile, 0L)
+    }
+
+    fun canRequestPackageInstalls(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun createManageUnknownSourcesIntent(context: Context, newTask: Boolean = false): Intent {
+        return Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            if (newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun createInstallApkIntent(
+        context: Context,
+        apkFile: File,
+        newTask: Boolean = false,
+        returnResult: Boolean = !newTask
+    ): Intent {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (returnResult) putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        }
+    }
+
     fun launchApkInstaller(context: Context, apkFile: File): Result<Boolean> {
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                !context.packageManager.canRequestPackageInstalls()
-            ) {
-                val settingsIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(settingsIntent)
+            val check = verifyApkBeforeInstall(context, apkFile)
+            if (check is ApkVerificationResult.Invalid) {
+                throw IllegalStateException(check.message)
+            }
+            if (!canRequestPackageInstalls(context)) {
+                context.startActivity(createManageUnknownSourcesIntent(context, newTask = true))
                 return@runCatching false
             }
-
-            val apkUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(installIntent)
+            context.startActivity(createInstallApkIntent(context, apkFile, newTask = true, returnResult = false))
             true
         }
     }
 
     companion object {
+        const val DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com/"
         private const val PARALLEL_CONNECTIONS = 4
         private const val PARALLEL_THRESHOLD_BYTES = 4L * 1024L * 1024L
         private const val IO_BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_INTERVAL_MS = 150L
+
+        fun isValidApkDownloadUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            if (trimmed.isEmpty()) return false
+            val parsed = runCatching { URI(trimmed) }.getOrNull() ?: return false
+            val scheme = parsed.scheme?.lowercase() ?: return false
+            if (scheme != "https" && scheme != "http") return false
+            val path = parsed.path?.lowercase().orEmpty()
+            return path.endsWith(".apk")
+        }
 
         fun parseRelease(dto: GitHubReleaseDto): AppReleaseInfo {
             val trimmedTag = dto.tagName.trim()
@@ -463,7 +701,11 @@ class GitHubUpdateService {
                 ?.getOrNull(1)
                 ?.toIntOrNull()
             val versionCode = codeFromTag ?: codeFromBody ?: parsedSemVer?.toVersionCode() ?: 0
-            val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+            val apkAssets = dto.assets.filter { asset ->
+                asset.name.endsWith(".apk", ignoreCase = true) && isValidApkDownloadUrl(asset.browserDownloadUrl)
+            }
+            val apkAsset = apkAssets.firstOrNull { !it.name.contains("-debug", ignoreCase = true) }
+                ?: apkAssets.firstOrNull()
 
             return AppReleaseInfo(
                 tagName = dto.tagName,

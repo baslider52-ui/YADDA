@@ -18,6 +18,7 @@ test("ilk sürüm v.1.0.0 olmalı ve eski v1.0.0 formatını yok saymalı", () =
 
 test("kesin geçiş örneklerinin tamamı doğru çalışmalı", () => {
   const cases = [
+    ["v.1.0.2", "v.1.0.3"],
     ["v.1.0.11", "v.1.0.12"],
     ["v.1.0.12", "v.1.1.0"],
     ["v.1.1.12", "v.1.2.0"],
@@ -32,6 +33,7 @@ test("kesin geçiş örneklerinin tamamı doğru çalışmalı", () => {
     assert.equal(nextTag(current), expected, `${current} -> ${expected}`);
     assert.equal(computeNextRelease([current]).tag, expected);
   }
+  assert.equal(computeNextRelease(["v.1.0.2"]).versionCode, 4);
 });
 
 test("sayısal karşılaştırma yapılmalı (v.1.0.10 > v.1.0.9 > v.1.0.2)", () => {

@@ -1,10 +1,15 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.core.data.PreferencesStore
 import com.example.core.util.DateUtils
 import com.example.data.ai.AiExtractionDraft
@@ -29,6 +34,7 @@ import com.example.data.model.UserProfile
 import com.example.data.model.WarrantyItem
 import com.example.data.model.WarrantyStatus
 import com.example.data.remote.ApkDownloadState
+import com.example.data.remote.ApkVerificationResult
 import com.example.data.remote.AppReleaseInfo
 import com.example.data.remote.BarcodeDuplicateMatch
 import com.example.data.remote.BarcodeLookupPort
@@ -104,6 +110,16 @@ sealed interface UpdateUiState {
     data class Error(val message: String) : UpdateUiState
 }
 
+data class AppVersionInfo(
+    val versionName: String = BuildConfig.VERSION_NAME,
+    val versionCode: Int = BuildConfig.VERSION_CODE
+)
+
+sealed interface UpdateInstallAction {
+    data class RequestUnknownSourcesPermission(val intent: Intent) : UpdateInstallAction
+    data class LaunchPackageInstaller(val intent: Intent) : UpdateInstallAction
+}
+
 sealed interface BarcodeScanUiState {
     data object Idle : BarcodeScanUiState
     data class LookingUp(val barcode: String, val formatLabel: String) : BarcodeScanUiState
@@ -177,7 +193,14 @@ class TamiraViewModel(
     private val _pendingExpiryBarcodePrefill = MutableStateFlow<BarcodePrefillData?>(null)
     val pendingExpiryBarcodePrefill: StateFlow<BarcodePrefillData?> = _pendingExpiryBarcodePrefill.asStateFlow()
 
+    private val _installedVersion = MutableStateFlow(readInstalledVersionSnapshot(appContext))
+    val installedVersion: StateFlow<AppVersionInfo> = _installedVersion.asStateFlow()
+
+    private val _updateInstallAction = MutableSharedFlow<UpdateInstallAction>(extraBufferCapacity = 4)
+    val updateInstallAction = _updateInstallAction.asSharedFlow()
+
     private var apkDownloadJob: Job? = null
+    private var pendingInstallApkFile: File? = null
 
     val githubRepo: String = preferencesStore.getFixedGithubRepo()
 
@@ -304,6 +327,7 @@ class TamiraViewModel(
 
     private fun initializeUserSession() {
         viewModelScope.launch {
+            reconcilePostUpdateVersionCache()
             Firebase.auth.currentUser?.let { user ->
                 repository.ensureUserProfile(user)
             }
@@ -314,6 +338,20 @@ class TamiraViewModel(
                 }
             }
             checkForUpdatesIfDue(force = false)
+        }
+    }
+
+    private suspend fun reconcilePostUpdateVersionCache() {
+        refreshInstalledVersionInfo()
+        val currentCode = _installedVersion.value.versionCode
+        val previousCode = preferencesStore.getLastInstalledVersionCode()
+        if (currentCode > previousCode) {
+            if (previousCode > 0) {
+                updateService.clearAllUpdateFiles(appContext)
+                preferencesStore.clearUpdateCheckState()
+                _updateState.value = UpdateUiState.UpToDate
+            }
+            preferencesStore.setLastInstalledVersionCode(currentCode)
         }
     }
 
@@ -564,18 +602,54 @@ class TamiraViewModel(
 
     // --- GITHUB UPDATES ---
 
+    fun refreshInstalledVersionInfo() {
+        val snapshot = readInstalledVersionSnapshot(appContext)
+        val previous = _installedVersion.value
+        _installedVersion.value = snapshot
+        if (snapshot.versionCode > previous.versionCode) {
+            updateService.clearAllUpdateFiles(appContext)
+            _updateState.value = UpdateUiState.UpToDate
+            _showUpdateDialog.value = false
+        }
+    }
+
+    fun onAppResumed() {
+        refreshInstalledVersionInfo()
+        val pending = pendingInstallApkFile
+        if (pending != null && updateService.canRequestPackageInstalls(appContext)) {
+            pendingInstallApkFile = null
+            installDownloadedApk(pending)
+        }
+        checkForUpdatesIfDue(force = false)
+    }
+
     fun checkForUpdatesIfDue(force: Boolean) {
         viewModelScope.launch {
+            if (!force && (
+                    _updateState.value is UpdateUiState.Downloading ||
+                        _updateState.value is UpdateUiState.ReadyToInstall
+                    )
+            ) {
+                return@launch
+            }
             val now = System.currentTimeMillis()
             val last = preferencesStore.getLastUpdateCheckMillis()
             if (!force && (now - last) < UPDATE_THROTTLE_MS) {
                 return@launch
             }
             val repoSlug = preferencesStore.getFixedGithubRepo()
+            val currentInfo = readInstalledVersionSnapshot(appContext)
+            _installedVersion.value = currentInfo
             if (force) _updateState.value = UpdateUiState.Checking
             preferencesStore.setLastUpdateCheckMillis(now)
 
-            when (val res = updateService.checkForUpdate(repoSlug)) {
+            when (
+                val res = updateService.checkForUpdate(
+                    repoSlug = repoSlug,
+                    localVersionName = currentInfo.versionName,
+                    localVersionCode = currentInfo.versionCode
+                )
+            ) {
                 is UpdateCheckResult.NotConfigured -> {
                     if (force) _updateState.value = UpdateUiState.NotConfigured
                 }
@@ -616,7 +690,9 @@ class TamiraViewModel(
     fun startApkDownload(release: AppReleaseInfo) {
         val url = release.apkDownloadUrl
         if (url.isNullOrBlank()) {
-            _feedbackMessages.tryEmit("Bu sürümde indirilebilir APK dosyası bulunamadı.")
+            val msg = "Bu sürümde indirilebilir geçerli bir APK dosyası bulunamadı."
+            _updateState.value = UpdateUiState.Error(msg)
+            _feedbackMessages.tryEmit(msg)
             return
         }
         if (apkDownloadJob?.isActive == true) {
@@ -668,19 +744,75 @@ class TamiraViewModel(
     fun cancelApkDownload(release: AppReleaseInfo) {
         apkDownloadJob?.cancel()
         apkDownloadJob = null
+        pendingInstallApkFile = null
         updateService.clearPartialDownloads(appContext)
         _updateState.value = UpdateUiState.Available(release)
     }
 
     fun installDownloadedApk(apkFile: File) {
-        val result = updateService.launchApkInstaller(appContext, apkFile)
-        result.onSuccess { launchedInstaller ->
-            if (!launchedInstaller) {
-                _feedbackMessages.tryEmit("Lütfen açılan ekrandan bilinmeyen kaynaklardan yükleme iznini onaylayın ve tekrar deneyin.")
-            }
-        }.onFailure {
-            _feedbackMessages.tryEmit(it.localizedMessage ?: "Paket yükleyici başlatılamadı.")
+        val verification = updateService.verifyApkBeforeInstall(appContext, apkFile)
+        if (verification is ApkVerificationResult.Invalid) {
+            runCatching { apkFile.delete() }
+            pendingInstallApkFile = null
+            _updateState.value = UpdateUiState.Error(verification.message)
+            _feedbackMessages.tryEmit(verification.message)
+            _showUpdateDialog.value = true
+            return
         }
+
+        if (!updateService.canRequestPackageInstalls(appContext)) {
+            pendingInstallApkFile = apkFile
+            val permIntent = updateService.createManageUnknownSourcesIntent(appContext, newTask = false)
+            _updateInstallAction.tryEmit(UpdateInstallAction.RequestUnknownSourcesPermission(permIntent))
+            _feedbackMessages.tryEmit("Kurulum için 'Bu kaynaktan izin ver' ayarını açın; geri döndüğünüzde kurulum otomatik devam edecektir.")
+            return
+        }
+
+        pendingInstallApkFile = null
+        runCatching {
+            updateService.createInstallApkIntent(appContext, apkFile, newTask = false, returnResult = true)
+        }.onSuccess { installIntent ->
+            _updateInstallAction.tryEmit(UpdateInstallAction.LaunchPackageInstaller(installIntent))
+        }.onFailure { err ->
+            val msg = err.localizedMessage ?: "Paket yükleyici başlatılamadı."
+            _updateState.value = UpdateUiState.Error(msg)
+            _feedbackMessages.tryEmit(msg)
+        }
+    }
+
+    fun onUnknownSourcesPermissionResult() {
+        val pending = pendingInstallApkFile ?: return
+        if (updateService.canRequestPackageInstalls(appContext)) {
+            pendingInstallApkFile = null
+            installDownloadedApk(pending)
+        } else {
+            _feedbackMessages.tryEmit("Yükleme izni verilmedi. Güncellemeyi kurmak için ayarlardan izin vermeniz gerekir.")
+        }
+    }
+
+    fun onApkInstallerActivityResult() {
+        viewModelScope.launch {
+            reconcilePostUpdateVersionCache()
+        }
+    }
+
+    private fun readInstalledVersionSnapshot(context: Context): AppVersionInfo {
+        val pkgInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+        }.getOrNull()
+        val versionName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+        val versionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() }
+            ?.takeIf { it > 0 }
+            ?: BuildConfig.VERSION_CODE
+        return AppVersionInfo(versionName = versionName, versionCode = versionCode)
     }
 
     // --- AI DOCUMENT / IMAGE / TEXT EXTRACTION ---

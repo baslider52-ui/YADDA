@@ -48,6 +48,7 @@ class PreferencesStore(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme_mode")
     private val dismissedVersionKey = stringPreferencesKey("dismissed_update_tag")
     private val lastUpdateCheckKey = longPreferencesKey("last_update_check_millis")
+    private val lastInstalledVersionCodeKey = intPreferencesKey("last_installed_version_code")
     private val sentNotificationKeysKey = stringSetPreferencesKey("sent_notification_keys")
     private val reminderSnapshotKey = stringPreferencesKey("reminder_snapshot_json")
     private val notifEnabledKey = booleanPreferencesKey("notif_enabled")
@@ -83,6 +84,21 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setLastUpdateCheckMillis(millis: Long) {
         context.tamiraDataStore.edit { it[lastUpdateCheckKey] = millis }
+    }
+
+    suspend fun getLastInstalledVersionCode(): Int {
+        return context.tamiraDataStore.data.first()[lastInstalledVersionCodeKey] ?: 0
+    }
+
+    suspend fun setLastInstalledVersionCode(versionCode: Int) {
+        context.tamiraDataStore.edit { it[lastInstalledVersionCodeKey] = versionCode }
+    }
+
+    suspend fun clearUpdateCheckState() {
+        context.tamiraDataStore.edit { prefs ->
+            prefs.remove(lastUpdateCheckKey)
+            prefs.remove(dismissedVersionKey)
+        }
     }
 
     suspend fun hasSentNotification(dedupeKey: String): Boolean {

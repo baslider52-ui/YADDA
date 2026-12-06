@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -84,6 +86,7 @@ import com.example.ui.screens.WarrantyFormScreen
 import com.example.ui.screens.WarrantyListScreen
 import com.example.ui.viewmodel.BarcodeTargetScope
 import com.example.ui.viewmodel.TamiraViewModel
+import com.example.ui.viewmodel.UpdateInstallAction
 import com.example.ui.viewmodel.UpcomingType
 import kotlinx.coroutines.launch
 
@@ -145,6 +148,7 @@ fun TamiraAppShell(
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val summary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val installedVersion by viewModel.installedVersion.collectAsStateWithLifecycle()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
@@ -159,16 +163,45 @@ fun TamiraAppShell(
 
     val defaultCurrency = (profileState as? UiState.Success)?.data?.currency ?: CurrencyCode.TRY.code
 
-    // Observe foreground resume for GitHub Releases check
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.onUnknownSourcesPermissionResult()
+    }
+
+    val apkInstallerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.onApkInstallerActivityResult()
+    }
+
+    // Observe foreground resume for permission return, version refresh & GitHub Releases check
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.checkForUpdatesIfDue(force = false)
+                viewModel.onAppResumed()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.updateInstallAction.collect { action ->
+            when (action) {
+                is UpdateInstallAction.RequestUnknownSourcesPermission -> {
+                    runCatching { unknownSourcesLauncher.launch(action.intent) }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.localizedMessage ?: "İzin ekranı açılamadı.")
+                    }
+                }
+                is UpdateInstallAction.LaunchPackageInstaller -> {
+                    runCatching { apkInstallerLauncher.launch(action.intent) }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Paket yükleyici başlatılamadı.")
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -532,7 +565,9 @@ fun TamiraAppShell(
                                             scope.launch { snackbarHostState.showSnackbar(err) }
                                         }
                                     )
-                                }
+                                },
+                                appVersionName = installedVersion.versionName,
+                                appVersionCode = installedVersion.versionCode
                             )
                         }
                     }
@@ -624,7 +659,8 @@ fun TamiraAppShell(
             onInstallApk = { file -> viewModel.installDownloadedApk(file) },
             onRemindLater = { tag -> viewModel.remindUpdateLater(tag) },
             onDismiss = { viewModel.dismissUpdateDialog() },
-            onCancelDownload = { release -> viewModel.cancelApkDownload(release) }
+            onCancelDownload = { release -> viewModel.cancelApkDownload(release) },
+            onRetryCheck = { viewModel.checkForUpdatesIfDue(force = true) }
         )
     }
 }

@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v.')) && 'official-release' || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v.') }}
 
 permissions:
   contents: write
@@ -26,18 +26,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Tanılama ve proje kök dizinini bul
+      - name: Tanılama, yayın hedefi ve proje kök dizinini belirle
         id: diag
         run: |
           echo "=== Çalışma Dizini ve Dosya Yapısı ==="
           pwd
           ls -la
-          echo "=== gradlew Dosyaları ==="
-          find . -maxdepth 5 -type f -name "gradlew*" -print
-          echo "=== gradle-wrapper Dosyaları ==="
-          find . -maxdepth 5 -type f -name "gradle-wrapper*" -print
-          echo "=== settings.gradle Dosyaları ==="
-          find . -maxdepth 5 -type f -name "settings.gradle*" -print
 
           SETTINGS_FILE="$(find . -maxdepth 5 -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) | head -n 1)"
           if [ -z "$SETTINGS_FILE" ]; then
@@ -57,7 +51,14 @@ jobs:
             fi
           fi
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Tespit edilen Gradle sürümü: $GRADLE_VERSION"
+
+          if [ "${{ github.ref }}" = "refs/heads/main" ] || [[ "${{ github.ref }}" == refs/tags/v.* ]]; then
+            echo "is_official_release=true" >> "$GITHUB_OUTPUT"
+            echo "Resmi yayın modu etkin (ref: ${{ github.ref }})."
+          else
+            echo "is_official_release=false" >> "$GITHUB_OUTPUT"
+            echo "Dal derleme modu (ref: ${{ github.ref }}): yalnızca test ve artifact üretilecek, resmi Release oluşturulmayacak."
+          fi
 
       - name: Sürüm algoritması testlerini çalıştır ve sonraki sürümü hesapla
         id: meta
@@ -66,6 +67,25 @@ jobs:
         run: |
           node --test .github/scripts/versioning.test.mjs
           node .github/scripts/versioning.mjs
+
+      - name: Hesaplanan sürüm formatını doğrula
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VNAME="${{ steps.meta.outputs.version_name }}"
+          VCODE="${{ steps.meta.outputs.version_code }}"
+          if [[ ! "$VNAME" =~ ^v\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "HATA: Geçersiz version_name formatı: '$VNAME'"
+            exit 1
+          fi
+          if [ "$TAG" != "$VNAME" ]; then
+            echo "HATA: Tag ($TAG) ve version_name ($VNAME) eşleşmiyor!"
+            exit 1
+          fi
+          if ! [[ "$VCODE" =~ ^[0-9]+$ ]] || [ "$VCODE" -lt 1 ]; then
+            echo "HATA: Geçersiz version_code: '$VCODE'"
+            exit 1
+          fi
+          echo "Doğrulanan sürüm: versionName=$VNAME, versionCode=$VCODE"
 
       - name: JDK 21 kur
         uses: actions/setup-java@v6
@@ -88,14 +108,12 @@ jobs:
         working-directory: ${{ steps.diag.outputs.project_dir }}
         run: |
           if [ ! -f ./gradlew ] || [ ! -f ./gradlew.bat ] || [ ! -f ./gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "Gradle Wrapper dosyalarından biri veya birkaçı eksik; Gradle ${{ steps.diag.outputs.gradle_version }} ile wrapper oluşturuluyor..."
             gradle wrapper --gradle-version "${{ steps.diag.outputs.gradle_version }}" --no-daemon
           fi
           test -f ./gradlew
           test -f ./gradle/wrapper/gradle-wrapper.properties
           test -f ./gradle/wrapper/gradle-wrapper.jar
           chmod +x ./gradlew
-          ls -la ./gradlew ./gradlew.bat ./gradle/wrapper/
           ./gradlew --version --no-daemon
 
       - name: google-services.json hazırla
@@ -105,7 +123,7 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "app/google-services.json GitHub Secrets üzerinden güvenli şekilde oluşturuldu."
+            echo "app/google-services.json GitHub Secrets üzerinden oluşturuldu."
           elif [ -f app/google-services.json ]; then
             echo "Depodaki mevcut app/google-services.json kullanılıyor."
           else
@@ -125,40 +143,66 @@ jobs:
                 -storepass android -alias androiddebugkey -keypass android \
                 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
-              echo "Debug keystore oluşturuldu."
             fi
           fi
 
-      - name: Release imzalama secretlarını kontrol et
+      - name: Release imza anahtarını ve sertifika parmak izini doğrula
         id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          GITHUB_REF_NAME_VAL: ${{ github.ref }}
+          EXPECTED_RELEASE_SHA256: ${{ secrets.EXPECTED_RELEASE_SHA256 }}
+          IS_OFFICIAL: ${{ steps.diag.outputs.is_official_release }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ runner.temp }}/yadda-upload-key.jks"
-            test -s "${{ runner.temp }}/yadda-upload-key.jks"
-            keytool -list -keystore "${{ runner.temp }}/yadda-upload-key.jks" \
-              -storepass "$STORE_PASSWORD" -alias upload >/dev/null
+            KEYSTORE_FILE="${{ runner.temp }}/yadda-upload-key.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"
+            test -s "$KEYSTORE_FILE"
+
+            CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload)"
+            echo "$CERT_INFO" | grep -E "Alias name:|Owner:|SHA1:|SHA256:" || true
+
+            CERT_SHA1="$(printf '%s\n' "$CERT_INFO" | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+            CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | sed -n 's/.*SHA256:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+
+            if [ -z "$CERT_SHA256" ]; then
+              echo "HATA: Keystore içerisindeki 'upload' alias sertifika SHA-256 parmak izi okunamadı."
+              exit 1
+            fi
+
+            if [ "$CERT_SHA1" = "43:F5:10:84:31:B5:9D:31:FC:AA:E0:00:9A:5B:35:EB:0E:3B:11:E4" ]; then
+              echo "HATA: ANDROID_KEYSTORE_BASE64 geçici debug.keystore içeriyor; orijinal Release imza anahtarı kullanılmalıdır."
+              exit 1
+            fi
+
+            if [ -n "$EXPECTED_RELEASE_SHA256" ]; then
+              CLEAN_EXPECTED="$(printf '%s' "$EXPECTED_RELEASE_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+              CLEAN_ACTUAL="$(printf '%s' "$CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+              if [ "$CLEAN_EXPECTED" != "$CLEAN_ACTUAL" ]; then
+                echo "HATA: Release keystore SHA-256 parmak izi beklenenle eşleşmiyor! Beklenen=$CLEAN_EXPECTED, Gerçek=$CLEAN_ACTUAL"
+                exit 1
+              fi
+            fi
+
             echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
-            echo "Release keystore (alias: upload) doğrulandı."
+            echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
+            echo "Release keystore doğrulandı (SHA256: $CERT_SHA256)."
           else
-            if [[ "$GITHUB_REF_NAME_VAL" == refs/tags/v.* ]]; then
-              echo "HATA: Sürüm etiketi yayınlamak için ANDROID_KEYSTORE_BASE64, STORE_PASSWORD ve KEY_PASSWORD secretları gereklidir."
+            if [ "$IS_OFFICIAL" = "true" ]; then
+              echo "HATA: Resmi main/etiket yayını için ANDROID_KEYSTORE_BASE64, STORE_PASSWORD ve KEY_PASSWORD secretları zorunludur. Yeni keystore üretilemez ve debug APK ile Release yayınlanamaz."
               exit 1
             fi
             echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
-            echo "Release signing secretları tanımlı değil; Debug APK oluşturulacak."
+            echo "Yan dal derlemesi: Release imza secretları yok, yalnızca Debug test/artifact derlenecek."
           fi
 
       - name: Birim testlerini çalıştır
         working-directory: ${{ steps.diag.outputs.project_dir }}
         run: >
-          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --info --console=plain
-          -PyaddaVersionName=${{ steps.meta.outputs.version_name }}
-          -PyaddaVersionCode=${{ steps.meta.outputs.version_code }}
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
+          -PappVersionName=${{ steps.meta.outputs.version_name }}
+          -PappVersionCode=${{ steps.meta.outputs.version_code }}
 
       - name: Test raporlarını yükle (Başarısız olsa bile)
         if: always()
@@ -171,22 +215,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Debug APK oluştur ve doğrula
-        if: steps.signing.outputs.has_release_signing != 'true'
+      - name: Yan dal Debug APK oluştur (Release yayınlanmaz)
+        if: steps.diag.outputs.is_official_release != 'true'
         working-directory: ${{ steps.diag.outputs.project_dir }}
         run: |
           ./gradlew :app:assembleDebug --no-daemon --stacktrace \
-            -PyaddaVersionName=${{ steps.meta.outputs.version_name }} \
-            -PyaddaVersionCode=${{ steps.meta.outputs.version_code }}
+            -PappVersionName=${{ steps.meta.outputs.version_name }} \
+            -PappVersionCode=${{ steps.meta.outputs.version_code }}
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_PATH"
-          mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
+          mkdir -p "${{ github.workspace }}/dist"
           cp "$APK_PATH" "${{ github.workspace }}/dist/${{ steps.meta.outputs.debug_apk_filename }}"
-          cp "$APK_PATH" "${{ github.workspace }}/dist-release/${{ steps.meta.outputs.debug_apk_filename }}"
-          ls -lh "${{ github.workspace }}/dist/${{ steps.meta.outputs.debug_apk_filename }}"
 
-      - name: İmzalı Release APK oluştur ve doğrula
-        if: steps.signing.outputs.has_release_signing == 'true'
+      - name: İmzalı Release APK oluştur, sürüm ve sertifikayı doğrula
+        id: release_apk
+        if: steps.diag.outputs.is_official_release == 'true'
         working-directory: ${{ steps.diag.outputs.project_dir }}
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/yadda-upload-key.jks
@@ -194,16 +237,52 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew :app:assembleRelease --no-daemon --stacktrace \
-            -PyaddaVersionName=${{ steps.meta.outputs.version_name }} \
-            -PyaddaVersionCode=${{ steps.meta.outputs.version_code }}
+            -PappVersionName=${{ steps.meta.outputs.version_name }} \
+            -PappVersionCode=${{ steps.meta.outputs.version_code }}
+
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK_PATH"
-          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
-          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK_PATH" >/dev/null
-          else
-            jarsigner -verify "$APK_PATH" >/dev/null
+
+          BUILD_TOOLS_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools"
+          APKSIGNER="$(find "$BUILD_TOOLS_ROOT" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          AAPT2="$(find "$BUILD_TOOLS_ROOT" -maxdepth 2 -type f -name aapt2 2>/dev/null | sort -V | tail -n 1)"
+
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "HATA: apksigner bulunamadı."
+            exit 1
           fi
+
+          SIGN_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          echo "$SIGN_OUT"
+          APK_CERT_SHA256="$(printf '%s\n' "$SIGN_OUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+          EXPECTED_NO_COLONS="$(printf '%s' "${{ steps.signing.outputs.cert_sha256 }}" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL_NO_COLONS="$(printf '%s' "$APK_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$ACTUAL_NO_COLONS" ] || [ "$ACTUAL_NO_COLONS" != "$EXPECTED_NO_COLONS" ]; then
+            echo "HATA: Release APK imza sertifikası keystore ile eşleşmiyor! Beklenen=$EXPECTED_NO_COLONS, APK=$ACTUAL_NO_COLONS"
+            exit 1
+          fi
+
+          if [ -n "$AAPT2" ] && [ -x "$AAPT2" ]; then
+            BADGING="$("$AAPT2" dump badging "$APK_PATH" | head -n 5)"
+            echo "$BADGING"
+            if ! printf '%s\n' "$BADGING" | grep -q "name='com.aistudio.tamira.kpxmrz'"; then
+              echo "HATA: APK paket adı com.aistudio.tamira.kpxmrz değil!"
+              exit 1
+            fi
+            if ! printf '%s\n' "$BADGING" | grep -q "versionCode='${{ steps.meta.outputs.version_code }}'"; then
+              echo "HATA: APK versionCode '${{ steps.meta.outputs.version_code }}' ile eşleşmiyor!"
+              exit 1
+            fi
+            if ! printf '%s\n' "$BADGING" | grep -q "versionName='${{ steps.meta.outputs.version_name }}'"; then
+              echo "HATA: APK versionName '${{ steps.meta.outputs.version_name }}' ile eşleşmiyor!"
+              exit 1
+            fi
+          fi
+
+          APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "apk_cert_sha256=$APK_CERT_SHA256" >> "$GITHUB_OUTPUT"
+
           mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
           cp "$APK_PATH" "${{ github.workspace }}/dist/${{ steps.meta.outputs.apk_filename }}"
           cp "$APK_PATH" "${{ github.workspace }}/dist-release/${{ steps.meta.outputs.apk_filename }}"
@@ -216,33 +295,22 @@ jobs:
           path: dist/*.apk
           retention-days: 30
 
-      - name: GitHub Release oluştur (Debug ön yayın - İmza secretları yoksa)
-        if: steps.signing.outputs.has_release_signing != 'true'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: "YADDA ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
-          prerelease: true
-          files: |
-            dist-release/*.apk
-
-      - name: Resmi GitHub Release oluştur (İmzalı APK)
+      - name: Resmi GitHub Release oluştur (main / tag — draft=false, prerelease=false)
         id: gh_release
-        if: steps.signing.outputs.has_release_signing == 'true'
+        if: steps.diag.outputs.is_official_release == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: "YADDA ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
+          draft: false
           prerelease: false
+          generate_release_notes: true
           files: |
             dist-release/*.apk
 
-      - name: FCM app_updates bildirimini tetikle (Resmi sürümde)
-        if: steps.signing.outputs.has_release_signing == 'true'
+      - name: FCM app_updates bildirimini tetikle (Resmi Release sonrası)
+        if: steps.diag.outputs.is_official_release == 'true'
         env:
           WEBHOOK_URL: ${{ secrets.FIREBASE_UPDATE_WEBHOOK_URL }}
           WEBHOOK_SECRET: ${{ secrets.UPDATE_WEBHOOK_SECRET }}
@@ -250,12 +318,62 @@ jobs:
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           RELEASE_URL: ${{ steps.gh_release.outputs.url }}
           PUBLISHED_AT: ${{ steps.meta.outputs.published_at }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ steps.gh_release.outputs.id }}
         run: |
           if [ -z "$WEBHOOK_URL" ] || [ -z "$WEBHOOK_SECRET" ]; then
             echo "FCM webhook atlandı: FIREBASE_UPDATE_WEBHOOK_URL veya UPDATE_WEBHOOK_SECRET tanımlı değil."
             exit 0
           fi
-          curl -fsS -X POST "$WEBHOOK_URL" \
-            -H "Content-Type: application/json" \
-            -H "x-webhook-secret: $WEBHOOK_SECRET" \
-            -d "{\"versionName\":\"$VERSION_NAME\",\"versionCode\":\"$VERSION_CODE\",\"releaseNotes\":\"YADDA $VERSION_NAME kullanıma hazır.\",\"releaseUrl\":\"$RELEASE_URL\",\"publishedAt\":\"$PUBLISHED_AT\"}"
+          node -e '
+            async function run() {
+              const versionName = process.env.VERSION_NAME || "";
+              if (!/^v\.\d+\.\d+\.\d+$/.test(versionName)) {
+                throw new Error("Geçersiz webhook versionName: " + versionName);
+              }
+              let releaseNotes = `YADDA ${versionName} kullanıma hazır.`;
+              let releaseUrl = process.env.RELEASE_URL || `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/tag/${versionName}`;
+              if (process.env.GITHUB_TOKEN && process.env.RELEASE_ID) {
+                try {
+                  const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/releases/${process.env.RELEASE_ID}`, {
+                    headers: {
+                      Accept: "application/vnd.github+json",
+                      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                      "User-Agent": "YADDA-Release-Bot"
+                    }
+                  });
+                  if (r.ok) {
+                    const data = await r.json();
+                    if (typeof data.body === "string" && data.body.trim()) {
+                      releaseNotes = data.body.trim().slice(0, 280);
+                    }
+                    if (typeof data.html_url === "string" && data.html_url.trim()) {
+                      releaseUrl = data.html_url.trim();
+                    }
+                  }
+                } catch (_) {}
+              }
+              const payload = {
+                versionName,
+                versionCode: String(process.env.VERSION_CODE || ""),
+                releaseNotes,
+                releaseUrl,
+                publishedAt: process.env.PUBLISHED_AT || new Date().toISOString()
+              };
+              const res = await fetch(process.env.WEBHOOK_URL, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-webhook-secret": process.env.WEBHOOK_SECRET
+                },
+                body: JSON.stringify(payload)
+              });
+              const txt = await res.text();
+              if (!res.ok) {
+                throw new Error(`FCM webhook başarısız (HTTP ${res.status}): ${txt}`);
+              }
+              console.log("FCM bildirimi gönderildi:", payload.versionName, txt);
+            }
+            run().catch((err) => { console.error(err); process.exit(1); });
+          '

@@ -106,6 +106,7 @@ class ExampleUnitTest {
     @Test
     fun `yadda version transitions follow exact PATCH 0-12 and MINOR 0-3 rules`() {
         val transitions = listOf(
+            "v.1.0.2" to "v.1.0.3",
             "v.1.0.11" to "v.1.0.12",
             "v.1.0.12" to "v.1.1.0",
             "v.1.1.12" to "v.1.2.0",
@@ -118,6 +119,10 @@ class ExampleUnitTest {
         for ((current, expected) in transitions) {
             assertEquals(expected, YaddaVersion.nextTag(current))
         }
+        assertEquals(3, YaddaVersion.parseStrict("v.1.0.2")!!.toVersionCode())
+        assertEquals(4, YaddaVersion.parseStrict("v.1.0.3")!!.toVersionCode())
+        assertEquals(52, YaddaVersion.parseStrict("v.1.3.12")!!.toVersionCode())
+        assertEquals(53, YaddaVersion.parseStrict("v.2.0.0")!!.toVersionCode())
     }
 
     @Test

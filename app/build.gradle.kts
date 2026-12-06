@@ -16,10 +16,14 @@ android {
     applicationId = "com.aistudio.tamira.kpxmrz"
     minSdk = 24
     targetSdk = 36
-    val appVersionCode = providers.gradleProperty("yaddaVersionCode").orNull?.toIntOrNull()
+    val appVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
+      ?: providers.gradleProperty("yaddaVersionCode").orNull?.toIntOrNull()
+      ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
       ?: System.getenv("YADDA_VERSION_CODE")?.toIntOrNull()
       ?: 1
-    val appVersionName = providers.gradleProperty("yaddaVersionName").orNull?.takeIf { it.isNotBlank() }
+    val appVersionName = providers.gradleProperty("appVersionName").orNull?.takeIf { it.isNotBlank() }
+      ?: providers.gradleProperty("yaddaVersionName").orNull?.takeIf { it.isNotBlank() }
+      ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
       ?: System.getenv("YADDA_VERSION_NAME")?.takeIf { it.isNotBlank() }
       ?: "v.1.0.0"
     versionCode = appVersionCode

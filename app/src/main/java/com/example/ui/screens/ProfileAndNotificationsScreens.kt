@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -259,7 +260,9 @@ fun ProfileScreen(
     onOpenUpdateDialog: () -> Unit,
     onExportData: () -> Unit,
     onSignOut: () -> Unit,
-    onDeleteAccount: () -> Unit
+    onDeleteAccount: () -> Unit,
+    appVersionName: String = BuildConfig.VERSION_NAME,
+    appVersionCode: Int = BuildConfig.VERSION_CODE
 ) {
     val context = LocalContext.current
     val profile = (profileState as? UiState.Success)?.data
@@ -525,8 +528,36 @@ fun ProfileScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Uygulama ve Güncellemeler", style = MaterialTheme.typography.titleMedium)
-                DetailKeyValue("Sürüm", "${BuildConfig.VERSION_NAME} (Kod: ${BuildConfig.VERSION_CODE})")
+                DetailKeyValue("Sürüm", "$appVersionName (Kod: $appVersionCode)")
                 DetailKeyValue("Güncelleme Deposu", githubRepo)
+
+                if (updateState is UpdateUiState.Error) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = updateState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
 
                 Button(
                     onClick = {
@@ -556,6 +587,7 @@ fun ProfileScreen(
                             is UpdateUiState.Downloading -> "İndiriliyor (%${updateState.percent}) — Gör"
                             is UpdateUiState.ReadyToInstall -> "Güncelleme Hazır — Kur"
                             is UpdateUiState.Available -> "Yeni Güncelleme Mevcut — İndir"
+                            is UpdateUiState.Error -> "Güncellemeyi Tekrar Kontrol Et"
                             else -> "Güncellemeleri Kontrol Et"
                         }
                         Text(label, textAlign = TextAlign.Center)
@@ -730,8 +762,58 @@ fun UpdateAvailableDialog(
     onInstallApk: (File) -> Unit,
     onRemindLater: (String) -> Unit,
     onDismiss: () -> Unit,
-    onCancelDownload: (com.example.data.remote.AppReleaseInfo) -> Unit = {}
+    onCancelDownload: (com.example.data.remote.AppReleaseInfo) -> Unit = {},
+    onRetryCheck: () -> Unit = {}
 ) {
+    if (updateState is UpdateUiState.Error) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            icon = {
+                Icon(
+                    Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Güncelleme Doğrulanamadı") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onRetryCheck,
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("update_retry_button")
+                ) {
+                    Text("Tekrar Kontrol Et", textAlign = TextAlign.Center)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("update_error_close_button")
+                ) {
+                    Text("Kapat", textAlign = TextAlign.Center)
+                }
+            }
+        )
+        return
+    }
+
     val release = when (updateState) {
         is UpdateUiState.Available -> updateState.release
         is UpdateUiState.Downloading -> updateState.release
@@ -837,7 +919,11 @@ fun UpdateAvailableDialog(
                         Text("Kurulumu Başlat", textAlign = TextAlign.Center)
                     }
                 }
-                else -> {}
+                UpdateUiState.Idle,
+                UpdateUiState.Checking,
+                UpdateUiState.UpToDate,
+                UpdateUiState.NotConfigured,
+                is UpdateUiState.Error -> Unit
             }
         },
         dismissButton = {
