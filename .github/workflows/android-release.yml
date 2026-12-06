@@ -57,7 +57,7 @@ jobs:
             echo "Resmi yayın modu etkin (ref: ${{ github.ref }})."
           else
             echo "is_official_release=false" >> "$GITHUB_OUTPUT"
-            echo "Dal derleme modu (ref: ${{ github.ref }}): yalnızca test ve artifact üretilecek, resmi Release oluşturulmayacak."
+            echo "Dal derleme modu (ref: ${{ github.ref }}): yalnızca test ve Debug APK üretilecek, resmi Release oluşturulmayacak."
           fi
 
       - name: Sürüm algoritması testlerini çalıştır ve sonraki sürümü hesapla
@@ -65,7 +65,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node --test .github/scripts/versioning.test.mjs
+          node --test .github/scripts/versioning.test.mjs .github/scripts/release-notes.test.mjs
           node .github/scripts/versioning.mjs
 
       - name: Hesaplanan sürüm formatını doğrula
@@ -73,6 +73,7 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           VNAME="${{ steps.meta.outputs.version_name }}"
           VCODE="${{ steps.meta.outputs.version_code }}"
+          APK_NAME="${{ steps.meta.outputs.apk_filename }}"
           if [[ ! "$VNAME" =~ ^v\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "HATA: Geçersiz version_name formatı: '$VNAME'"
             exit 1
@@ -85,7 +86,43 @@ jobs:
             echo "HATA: Geçersiz version_code: '$VCODE'"
             exit 1
           fi
-          echo "Doğrulanan sürüm: versionName=$VNAME, versionCode=$VCODE"
+          if [ "$APK_NAME" != "YADDA-${TAG}.apk" ]; then
+            echo "HATA: APK dosya adı beklenen biçimde değil: '$APK_NAME'"
+            exit 1
+          fi
+          echo "Doğrulanan sürüm: tag=$TAG, versionName=$VNAME, versionCode=$VCODE, apk=$APK_NAME"
+
+      - name: Mevcut Release çakışmasını kontrol et
+        if: steps.diag.outputs.is_official_release == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          node -e '
+            async function check() {
+              const url = `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/releases/tags/${encodeURIComponent(process.env.TARGET_TAG)}`;
+              const res = await fetch(url, {
+                headers: {
+                  Accept: "application/vnd.github+json",
+                  Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                  "User-Agent": "YADDA-Release-Bot"
+                }
+              });
+              if (res.status === 200) {
+                const existing = await res.json();
+                console.error(`HATA: "${process.env.TARGET_TAG}" etiketi için zaten bir GitHub Release mevcut (${existing.html_url}). Aynı sürümün ikinci kez oluşturulmaması ve mevcut APK dosyasının üzerine yazılmaması için yayın durduruldu.`);
+                process.exit(1);
+              }
+              if (res.status !== 404) {
+                const txt = await res.text();
+                console.error(`HATA: Mevcut Release çakışma kontrolü başarısız (HTTP ${res.status}): ${txt}`);
+                process.exit(1);
+              }
+              console.log(`Etiket kontrolü başarılı: "${process.env.TARGET_TAG}" etiketi henüz yayınlanmamış.`);
+            }
+            check().catch((err) => { console.error(err); process.exit(1); });
+          '
 
       - name: JDK 21 kur
         uses: actions/setup-java@v6
@@ -146,7 +183,7 @@ jobs:
             fi
           fi
 
-      - name: Release imza anahtarını ve sertifika parmak izini doğrula
+      - name: Release keystore doğrulama
         id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -155,47 +192,105 @@ jobs:
           EXPECTED_RELEASE_SHA256: ${{ secrets.EXPECTED_RELEASE_SHA256 }}
           IS_OFFICIAL: ${{ steps.diag.outputs.is_official_release }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            KEYSTORE_FILE="${{ runner.temp }}/yadda-upload-key.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"
-            test -s "$KEYSTORE_FILE"
+          MISSING=()
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "$STORE_PASSWORD" ] && MISSING+=("STORE_PASSWORD")
+          [ -z "$KEY_PASSWORD" ] && MISSING+=("KEY_PASSWORD")
 
-            CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload)"
-            echo "$CERT_INFO" | grep -E "Alias name:|Owner:|SHA1:|SHA256:" || true
-
-            CERT_SHA1="$(printf '%s\n' "$CERT_INFO" | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
-            CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | sed -n 's/.*SHA256:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
-
-            if [ -z "$CERT_SHA256" ]; then
-              echo "HATA: Keystore içerisindeki 'upload' alias sertifika SHA-256 parmak izi okunamadı."
-              exit 1
-            fi
-
-            if [ "$CERT_SHA1" = "43:F5:10:84:31:B5:9D:31:FC:AA:E0:00:9A:5B:35:EB:0E:3B:11:E4" ]; then
-              echo "HATA: ANDROID_KEYSTORE_BASE64 geçici debug.keystore içeriyor; orijinal Release imza anahtarı kullanılmalıdır."
-              exit 1
-            fi
-
-            if [ -n "$EXPECTED_RELEASE_SHA256" ]; then
-              CLEAN_EXPECTED="$(printf '%s' "$EXPECTED_RELEASE_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-              CLEAN_ACTUAL="$(printf '%s' "$CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-              if [ "$CLEAN_EXPECTED" != "$CLEAN_ACTUAL" ]; then
-                echo "HATA: Release keystore SHA-256 parmak izi beklenenle eşleşmiyor! Beklenen=$CLEAN_EXPECTED, Gerçek=$CLEAN_ACTUAL"
-                exit 1
-              fi
-            fi
-
-            echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
-            echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
-            echo "Release keystore doğrulandı (SHA256: $CERT_SHA256)."
-          else
+          if [ ${#MISSING[@]} -gt 0 ]; then
             if [ "$IS_OFFICIAL" = "true" ]; then
-              echo "HATA: Resmi main/etiket yayını için ANDROID_KEYSTORE_BASE64, STORE_PASSWORD ve KEY_PASSWORD secretları zorunludur. Yeni keystore üretilemez ve debug APK ile Release yayınlanamaz."
+              echo "HATA: Resmi yayın için zorunlu GitHub Secrets değerleri eksik: ${MISSING[*]}"
               exit 1
             fi
             echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
-            echo "Yan dal derlemesi: Release imza secretları yok, yalnızca Debug test/artifact derlenecek."
+            echo "Yan dal derlemesi: Release imza secretları tanımlı değil (${MISSING[*]}), yalnızca Debug test/artifact derlenecek."
+            exit 0
           fi
+
+          KEYSTORE_FILE="${{ runner.temp }}/yadda-upload-key.jks"
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"; then
+            echo "HATA: ANDROID_KEYSTORE_BASE64 Base64 olarak çözülemedi. GitHub Secrets içindeki ANDROID_KEYSTORE_BASE64 değerini kontrol edin."
+            exit 1
+          fi
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "HATA: Çözülen yadda-upload-key.jks dosyası boş. ANDROID_KEYSTORE_BASE64 değerini kontrol edin."
+            exit 1
+          fi
+          echo "Keystore çözüldü: $KEYSTORE_FILE ($(wc -c < "$KEYSTORE_FILE") bayt)"
+
+          if ! ALL_ALIASES="$(keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" 2>&1)"; then
+            echo "HATA: Keystore açılamadı. STORE_PASSWORD yanlış veya ANDROID_KEYSTORE_BASE64 geçerli bir Java Keystore değil."
+            exit 1
+          fi
+
+          if ! CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload 2>&1)"; then
+            echo "HATA: Keystore içinde 'upload' alias bulunamadı."
+            printf '%s\n' "$ALL_ALIASES" | grep -E "Keystore type:|Your keystore contains|," || true
+            exit 1
+          fi
+          printf '%s\n' "$CERT_INFO" | grep -E "Keystore type:|Alias name:|Owner:|Issuer:|SHA1:|SHA256:" || true
+
+          CHECK_JAVA="${{ runner.temp }}/CheckKeyPass.java"
+          cat <<'EOF' > "$CHECK_JAVA"
+          import java.io.File;
+          import java.security.Key;
+          import java.security.KeyStore;
+          import java.security.UnrecoverableKeyException;
+          public class CheckKeyPass {
+            public static void main(String[] args) throws Exception {
+              KeyStore ks = KeyStore.getInstance(new File(args[0]), args[1].toCharArray());
+              if (!ks.containsAlias("upload")) {
+                System.err.println("HATA: Keystore içinde 'upload' alias bulunamadı.");
+                System.exit(1);
+              }
+              try {
+                Key key = ks.getKey("upload", args[2].toCharArray());
+                if (key == null) {
+                  System.err.println("HATA: 'upload' alias özel anahtarı boş döndü.");
+                  System.exit(1);
+                }
+                System.out.println("Özel anahtar doğrulandı: keystoreType=" + ks.getType() + ", algorithm=" + key.getAlgorithm());
+              } catch (UnrecoverableKeyException ex) {
+                System.err.println("HATA: KEY_PASSWORD secret değeri 'upload' alias özel anahtarını açamadı. GitHub Secrets içindeki KEY_PASSWORD değerini düzeltin.");
+                System.exit(1);
+              }
+            }
+          }
+          EOF
+          java "$CHECK_JAVA" "$KEYSTORE_FILE" "$STORE_PASSWORD" "$KEY_PASSWORD"
+          rm -f "$CHECK_JAVA"
+
+          CERT_SHA1_RAW="$(printf '%s\n' "$CERT_INFO" | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+          CERT_SHA256_RAW="$(printf '%s\n' "$CERT_INFO" | sed -n 's/.*SHA256:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+          CLEAN_SHA1="$(printf '%s' "$CERT_SHA1_RAW" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          CLEAN_SHA256="$(printf '%s' "$CERT_SHA256_RAW" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+
+          if [ -z "$CLEAN_SHA256" ]; then
+            echo "HATA: Keystore içerisindeki 'upload' alias sertifika SHA-256 parmak izi okunamadı."
+            exit 1
+          fi
+
+          if [ "$CLEAN_SHA1" = "43F5108431B59D31FCAAE0009A5B35EB0E3B11E4" ]; then
+            echo "HATA: ANDROID_KEYSTORE_BASE64 geçici debug.keystore içeriyor; orijinal Release imza anahtarı kullanılmalıdır."
+            exit 1
+          fi
+
+          if [ -n "$EXPECTED_RELEASE_SHA256" ]; then
+            CLEAN_EXPECTED="$(printf '%s' "$EXPECTED_RELEASE_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+            if [ "$CLEAN_EXPECTED" != "$CLEAN_SHA256" ]; then
+              echo "HATA: Keystore sertifika SHA-256 parmak izi EXPECTED_RELEASE_SHA256 ile eşleşmiyor!"
+              echo "Beklenen (EXPECTED_RELEASE_SHA256): $CLEAN_EXPECTED"
+              echo "Keystore (ANDROID_KEYSTORE_BASE64): $CLEAN_SHA256"
+              echo "ÇÖZÜM: Eğer telefona mevcut uygulamanın üzerine güncelleme kurulacaksa ANDROID_KEYSTORE_BASE64 secret'ını orijinal keystore ile güncelleyin; yeni upload anahtarı kullanıyorsanız EXPECTED_RELEASE_SHA256 secret'ını güncelleyin."
+              exit 1
+            fi
+            echo "EXPECTED_RELEASE_SHA256 doğrulaması başarılı."
+          fi
+
+          echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$CLEAN_SHA256" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256_colon=$CERT_SHA256_RAW" >> "$GITHUB_OUTPUT"
+          echo "Release keystore doğrulandı (SHA-256: $CERT_SHA256_RAW)."
 
       - name: Birim testlerini çalıştır
         working-directory: ${{ steps.diag.outputs.project_dir }}
@@ -219,16 +314,20 @@ jobs:
         if: steps.diag.outputs.is_official_release != 'true'
         working-directory: ${{ steps.diag.outputs.project_dir }}
         run: |
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain \
             -PappVersionName=${{ steps.meta.outputs.version_name }} \
             -PappVersionCode=${{ steps.meta.outputs.version_code }}
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK_PATH"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "HATA: Debug APK oluşturulamadı veya boş: $APK_PATH"
+            exit 1
+          fi
           mkdir -p "${{ github.workspace }}/dist"
           cp "$APK_PATH" "${{ github.workspace }}/dist/${{ steps.meta.outputs.debug_apk_filename }}"
+          ls -lh "${{ github.workspace }}/dist/${{ steps.meta.outputs.debug_apk_filename }}"
 
-      - name: İmzalı Release APK oluştur, sürüm ve sertifikayı doğrula
-        id: release_apk
+      - name: Release APK derleme
+        id: build_release
         if: steps.diag.outputs.is_official_release == 'true'
         working-directory: ${{ steps.diag.outputs.project_dir }}
         env:
@@ -236,80 +335,296 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace \
-            -PappVersionName=${{ steps.meta.outputs.version_name }} \
-            -PappVersionCode=${{ steps.meta.outputs.version_code }}
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "HATA: Keystore dosyası bulunamadı: $KEYSTORE_PATH"
+            exit 1
+          fi
+          echo "=== :app:assembleRelease başlatılıyor (versionName=${{ steps.meta.outputs.version_name }}, versionCode=${{ steps.meta.outputs.version_code }}) ==="
+          if ! ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache --stacktrace --console=plain \
+            -PappVersionName="${{ steps.meta.outputs.version_name }}" \
+            -PappVersionCode="${{ steps.meta.outputs.version_code }}"; then
+            echo "HATA: Gradle ':app:assembleRelease' görevi başarısız oldu."
+            exit 1
+          fi
+          echo "Gradle ':app:assembleRelease' başarıyla tamamlandı."
 
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK_PATH"
+      - name: APK dosyasını bulma
+        id: find_apk
+        if: steps.diag.outputs.is_official_release == 'true'
+        working-directory: ${{ steps.diag.outputs.project_dir }}
+        run: |
+          DEFAULT_APK="app/build/outputs/apk/release/app-release.apk"
+          APK_PATH=""
+          if [ -s "$DEFAULT_APK" ]; then
+            APK_PATH="$DEFAULT_APK"
+          else
+            echo "Varsayılan konumda APK bulunamadı ($DEFAULT_APK), app/build/outputs/apk taranıyor..."
+            mapfile -t FOUND_APKS < <(find app/build/outputs/apk -type f -name "*.apk" ! -name "*unsigned*" ! -path "*/debug/*" | sort)
+            echo "Bulunan aday Release APK sayısı: ${#FOUND_APKS[@]}"
+            for f in "${FOUND_APKS[@]}"; do echo "  - $f"; done
+            if [ "${#FOUND_APKS[@]}" -ne 1 ]; then
+              echo "HATA: Tek ve geçerli bir Release APK dosyası tespit edilemedi (bulunan=${#FOUND_APKS[@]})."
+              exit 1
+            fi
+            APK_PATH="${FOUND_APKS[0]}"
+          fi
 
-          BUILD_TOOLS_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools"
-          APKSIGNER="$(find "$BUILD_TOOLS_ROOT" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
-          AAPT2="$(find "$BUILD_TOOLS_ROOT" -maxdepth 2 -type f -name aapt2 2>/dev/null | sort -V | tail -n 1)"
-
-          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
-            echo "HATA: apksigner bulunamadı."
+          if [ ! -s "$APK_PATH" ]; then
+            echo "HATA: Bulunan APK dosyası boş veya okunamıyor: $APK_PATH"
             exit 1
           fi
 
-          SIGN_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-          echo "$SIGN_OUT"
-          APK_CERT_SHA256="$(printf '%s\n' "$SIGN_OUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
-          EXPECTED_NO_COLONS="$(printf '%s' "${{ steps.signing.outputs.cert_sha256 }}" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          ACTUAL_NO_COLONS="$(printf '%s' "$APK_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          if [ -z "$ACTUAL_NO_COLONS" ] || [ "$ACTUAL_NO_COLONS" != "$EXPECTED_NO_COLONS" ]; then
-            echo "HATA: Release APK imza sertifikası keystore ile eşleşmiyor! Beklenen=$EXPECTED_NO_COLONS, APK=$ACTUAL_NO_COLONS"
-            exit 1
-          fi
-
-          if [ -n "$AAPT2" ] && [ -x "$AAPT2" ]; then
-            BADGING="$("$AAPT2" dump badging "$APK_PATH" | head -n 5)"
-            echo "$BADGING"
-            if ! printf '%s\n' "$BADGING" | grep -q "name='com.aistudio.tamira.kpxmrz'"; then
-              echo "HATA: APK paket adı com.aistudio.tamira.kpxmrz değil!"
-              exit 1
-            fi
-            if ! printf '%s\n' "$BADGING" | grep -q "versionCode='${{ steps.meta.outputs.version_code }}'"; then
-              echo "HATA: APK versionCode '${{ steps.meta.outputs.version_code }}' ile eşleşmiyor!"
-              exit 1
-            fi
-            if ! printf '%s\n' "$BADGING" | grep -q "versionName='${{ steps.meta.outputs.version_name }}'"; then
-              echo "HATA: APK versionName '${{ steps.meta.outputs.version_name }}' ile eşleşmiyor!"
-              exit 1
-            fi
-          fi
-
+          APK_SIZE_BYTES="$(wc -c < "$APK_PATH" | tr -d '[:space:]')"
           APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
-          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
-          echo "apk_cert_sha256=$APK_CERT_SHA256" >> "$GITHUB_OUTPUT"
+          TARGET_NAME="${{ steps.meta.outputs.apk_filename }}"
 
           mkdir -p "${{ github.workspace }}/dist" "${{ github.workspace }}/dist-release"
-          cp "$APK_PATH" "${{ github.workspace }}/dist/${{ steps.meta.outputs.apk_filename }}"
-          cp "$APK_PATH" "${{ github.workspace }}/dist-release/${{ steps.meta.outputs.apk_filename }}"
-          ls -lh "${{ github.workspace }}/dist/${{ steps.meta.outputs.apk_filename }}"
+          DIST_APK="${{ github.workspace }}/dist/${TARGET_NAME}"
+          RELEASE_APK="${{ github.workspace }}/dist-release/${TARGET_NAME}"
+          cp "$APK_PATH" "$DIST_APK"
+          cp "$APK_PATH" "$RELEASE_APK"
 
-      - name: APK dosyasını Actions Artifacts olarak yükle
+          if [ ! -s "$DIST_APK" ] || [ ! -s "$RELEASE_APK" ]; then
+            echo "HATA: APK kopyalanamadı ($RELEASE_APK)."
+            exit 1
+          fi
+
+          ABS_APK_PATH="$(realpath "$RELEASE_APK")"
+          echo "apk_path=$ABS_APK_PATH" >> "$GITHUB_OUTPUT"
+          echo "apk_size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Release APK bulundu ve kopyalandı: $RELEASE_APK ($APK_SIZE_BYTES bayt, sha256=$APK_SHA256)"
+
+      - name: APK imzasını doğrulama
+        id: verify_sig
+        if: steps.diag.outputs.is_official_release == 'true'
+        env:
+          APK_FILE: ${{ steps.find_apk.outputs.apk_path }}
+          KEYSTORE_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
+          EXPECTED_RELEASE_SHA256: ${{ secrets.EXPECTED_RELEASE_SHA256 }}
+        run: |
+          if [ ! -s "$APK_FILE" ]; then
+            echo "HATA: İmzası doğrulanacak APK bulunamadı: $APK_FILE"
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_ROOT="$SDK_ROOT/build-tools"
+          APKSIGNER="$(find -L "$BUILD_TOOLS_ROOT" -maxdepth 2 \( -type f -o -type l \) -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER="$(command -v apksigner || true)"
+          fi
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "HATA: apksigner aracı bulunamadı (SDK_ROOT=$SDK_ROOT, BUILD_TOOLS_ROOT=$BUILD_TOOLS_ROOT)."
+            ls -la "$BUILD_TOOLS_ROOT" 2>/dev/null || true
+            exit 1
+          fi
+          echo "Kullanılan apksigner: $APKSIGNER"
+
+          if ! SIGN_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_FILE" 2>&1)"; then
+            echo "HATA: apksigner verify komutu başarısız oldu!"
+            echo "$SIGN_OUT"
+            exit 1
+          fi
+          echo "$SIGN_OUT"
+
+          APK_CERT_SHA256_RAW="$(printf '%s\n' "$SIGN_OUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+          APK_CERT_SHA1_RAW="$(printf '%s\n' "$SIGN_OUT" | sed -n 's/.*Signer #1 certificate SHA-1 digest:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')"
+
+          EXPECTED_UPPER="$(printf '%s' "$KEYSTORE_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL_UPPER="$(printf '%s' "$APK_CERT_SHA256_RAW" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL_SHA1_UPPER="$(printf '%s' "$APK_CERT_SHA1_RAW" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+
+          if [ -z "$ACTUAL_UPPER" ]; then
+            echo "HATA: apksigner çıktısından Signer #1 SHA-256 sertifika özeti çıkarılamadı."
+            exit 1
+          fi
+
+          if [ "$ACTUAL_SHA1_UPPER" = "43F5108431B59D31FCAAE0009A5B35EB0E3B11E4" ]; then
+            echo "HATA: APK debug sertifikası ile imzalanmış; resmi Release sertifikası zorunludur!"
+            exit 1
+          fi
+
+          if [ "$ACTUAL_UPPER" != "$EXPECTED_UPPER" ]; then
+            echo "HATA: Release APK imza sertifikası doğrulanmış keystore ile eşleşmiyor!"
+            echo "Beklenen (Keystore): $EXPECTED_UPPER"
+            echo "Gerçek   (APK)     : $ACTUAL_UPPER"
+            exit 1
+          fi
+
+          if [ -n "$EXPECTED_RELEASE_SHA256" ]; then
+            SECRET_EXPECTED_UPPER="$(printf '%s' "$EXPECTED_RELEASE_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+            if [ "$ACTUAL_UPPER" != "$SECRET_EXPECTED_UPPER" ]; then
+              echo "HATA: Release APK sertifikası EXPECTED_RELEASE_SHA256 secret değeri ile eşleşmiyor!"
+              echo "Beklenen (EXPECTED_RELEASE_SHA256): $SECRET_EXPECTED_UPPER"
+              echo "Gerçek   (APK)                    : $ACTUAL_UPPER"
+              exit 1
+            fi
+          fi
+
+          echo "apk_cert_sha256=$ACTUAL_UPPER" >> "$GITHUB_OUTPUT"
+          echo "APK imzası ve sertifika SHA-256 parmak izi doğrulandı: $ACTUAL_UPPER"
+
+      - name: Paket adını doğrulama
+        if: steps.diag.outputs.is_official_release == 'true'
+        env:
+          APK_FILE: ${{ steps.find_apk.outputs.apk_path }}
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_ROOT="$SDK_ROOT/build-tools"
+          AAPT2="$(find -L "$BUILD_TOOLS_ROOT" -maxdepth 2 \( -type f -o -type l \) -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$AAPT2" ]; then
+            AAPT2="$(command -v aapt2 || true)"
+          fi
+          if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
+            echo "HATA: aapt2 aracı bulunamadı (SDK_ROOT=$SDK_ROOT)."
+            exit 1
+          fi
+          echo "Kullanılan aapt2: $AAPT2"
+
+          if ! BADGING_FULL="$("$AAPT2" dump badging "$APK_FILE" 2>&1)"; then
+            echo "HATA: aapt2 dump badging başarısız oldu."
+            echo "$BADGING_FULL"
+            exit 1
+          fi
+
+          PKG_LINE="$(printf '%s\n' "$BADGING_FULL" | grep '^package:' | head -n 1)"
+          echo "$PKG_LINE"
+          if ! printf '%s\n' "$PKG_LINE" | grep -q "name='com.aistudio.tamira.kpxmrz'"; then
+            echo "HATA: APK paket adı beklenen 'com.aistudio.tamira.kpxmrz' değeriyle eşleşmiyor!"
+            exit 1
+          fi
+          echo "Paket adı doğrulandı: com.aistudio.tamira.kpxmrz"
+
+      - name: Sürüm bilgilerini doğrulama
+        if: steps.diag.outputs.is_official_release == 'true'
+        env:
+          APK_FILE: ${{ steps.find_apk.outputs.apk_path }}
+          EXPECTED_VCODE: ${{ steps.meta.outputs.version_code }}
+          EXPECTED_VNAME: ${{ steps.meta.outputs.version_name }}
+          EXPECTED_APK_NAME: ${{ steps.meta.outputs.apk_filename }}
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_ROOT="$SDK_ROOT/build-tools"
+          AAPT2="$(find -L "$BUILD_TOOLS_ROOT" -maxdepth 2 \( -type f -o -type l \) -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$AAPT2" ]; then
+            AAPT2="$(command -v aapt2 || true)"
+          fi
+          if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
+            echo "HATA: aapt2 aracı bulunamadı."
+            exit 1
+          fi
+
+          BADGING_FULL="$("$AAPT2" dump badging "$APK_FILE")"
+          PKG_LINE="$(printf '%s\n' "$BADGING_FULL" | grep '^package:' | head -n 1)"
+
+          if ! printf '%s\n' "$PKG_LINE" | grep -q "versionCode='${EXPECTED_VCODE}'"; then
+            echo "HATA: APK versionCode '${EXPECTED_VCODE}' ile eşleşmiyor! ($PKG_LINE)"
+            exit 1
+          fi
+          if ! printf '%s\n' "$PKG_LINE" | grep -q "versionName='${EXPECTED_VNAME}'"; then
+            echo "HATA: APK versionName '${EXPECTED_VNAME}' ile eşleşmiyor! ($PKG_LINE)"
+            exit 1
+          fi
+          if [ "$(basename "$APK_FILE")" != "$EXPECTED_APK_NAME" ] || [ ! -s "${{ github.workspace }}/dist-release/${EXPECTED_APK_NAME}" ]; then
+            echo "HATA: Release APK dosya adı '$EXPECTED_APK_NAME' olarak doğrulanamadı."
+            exit 1
+          fi
+          echo "Sürüm doğrulandı: versionName=${EXPECTED_VNAME}, versionCode=${EXPECTED_VCODE}, dosya=${EXPECTED_APK_NAME}"
+
+      - name: APK'yı Actions Artifact olarak yükleme
         uses: actions/upload-artifact@v7
         with:
           name: YADDA-${{ steps.meta.outputs.tag }}-apk
           path: dist/*.apk
           retention-days: 30
 
-      - name: Resmi GitHub Release oluştur (main / tag — draft=false, prerelease=false)
+      - name: Türkçe Release açıklaması oluştur
+        if: steps.diag.outputs.is_official_release == 'true'
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
+          APK_SIZE_BYTES: ${{ steps.find_apk.outputs.apk_size_bytes }}
+          APK_SHA256: ${{ steps.find_apk.outputs.apk_sha256 }}
+          OUTPUT_PATH: dist-release/release-notes.md
+        run: |
+          node .github/scripts/release-notes.mjs
+          cat dist-release/release-notes.md
+
+      - name: GitHub Releases bölümünde yayınlama
         id: gh_release
         if: steps.diag.outputs.is_official_release == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: "YADDA ${{ steps.meta.outputs.tag }}"
+          name: "YADDA ${{ steps.meta.outputs.tag }} – Güncelleme"
           draft: false
           prerelease: false
-          generate_release_notes: true
+          generate_release_notes: false
+          body_path: dist-release/release-notes.md
           files: |
             dist-release/*.apk
 
-      - name: FCM app_updates bildirimini tetikle (Resmi Release sonrası)
+      - name: Release APK indirme bağlantısını doğrulama
+        if: steps.diag.outputs.is_official_release == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ steps.gh_release.outputs.id }}
+          EXPECTED_TAG: ${{ steps.meta.outputs.tag }}
+          EXPECTED_APK_NAME: ${{ steps.meta.outputs.apk_filename }}
+        run: |
+          node -e '
+            async function verifyRelease() {
+              const apiUrl = `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/releases/${process.env.RELEASE_ID}`;
+              const headers = {
+                Accept: "application/vnd.github+json",
+                Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                "User-Agent": "YADDA-Release-Verifier"
+              };
+              const relRes = await fetch(apiUrl, { headers });
+              if (!relRes.ok) {
+                throw new Error(`Release API sorgusu başarısız: HTTP ${relRes.status}`);
+              }
+              const rel = await relRes.json();
+              if (rel.draft !== false) {
+                throw new Error("Release hala taslak (draft=true) durumunda!");
+              }
+              if (rel.prerelease !== false) {
+                throw new Error("Release prerelease=true olarak işaretlenmiş!");
+              }
+              if (rel.tag_name !== process.env.EXPECTED_TAG) {
+                throw new Error(`Release etiketi eşleşmiyor: beklenen=${process.env.EXPECTED_TAG}, gerçek=${rel.tag_name}`);
+              }
+              const assets = Array.isArray(rel.assets) ? rel.assets : [];
+              const apkAsset = assets.find((a) => a.name === process.env.EXPECTED_APK_NAME);
+              if (!apkAsset || !apkAsset.browser_download_url || Number(apkAsset.size) <= 0) {
+                throw new Error(`Release içinde geçerli "${process.env.EXPECTED_APK_NAME}" APK eki bulunamadı.`);
+              }
+              const dlRes = await fetch(apkAsset.browser_download_url, {
+                method: "GET",
+                headers: {
+                  Range: "bytes=0-3",
+                  "User-Agent": "YADDA-Release-Verifier"
+                },
+                redirect: "follow"
+              });
+              if (dlRes.status !== 200 && dlRes.status !== 206) {
+                throw new Error(`APK indirme bağlantısı başarısız: HTTP ${dlRes.status}`);
+              }
+              const buf = new Uint8Array(await dlRes.arrayBuffer());
+              if (buf.length < 2 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
+                throw new Error("İndirilen dosya geçerli ZIP/APK PK başlığı taşımıyor!");
+              }
+              console.log(`GitHub Release doğrulandı: ${rel.html_url}`);
+              console.log(`APK indirme bağlantısı doğrulandı (${apkAsset.size} bayt): ${apkAsset.browser_download_url}`);
+            }
+            verifyRelease().catch((err) => { console.error("HATA:", err); process.exit(1); });
+          '
+
+      - name: Firebase güncelleme bildirimi
         if: steps.diag.outputs.is_official_release == 'true'
         env:
           WEBHOOK_URL: ${{ secrets.FIREBASE_UPDATE_WEBHOOK_URL }}
