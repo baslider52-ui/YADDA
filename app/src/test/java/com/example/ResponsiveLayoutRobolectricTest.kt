@@ -2,12 +2,14 @@ package com.example
 
 import android.Manifest
 import android.app.Application
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -21,7 +23,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.example.data.ai.AiExtractionDraft
 import com.example.data.ai.AiExtractionUiState
 import com.example.data.ai.AiInputKind
@@ -438,6 +446,55 @@ class ResponsiveLayoutRobolectricTest {
             .assertInsideViewportHorizontally()
     }
 
+    private fun assertInsideViewportFullyAndAboveBottomInset(
+        nodeInteraction: SemanticsNodeInteraction,
+        bottomInsetPx: Float = 0f
+    ) {
+        val rootBounds = composeRule.onNodeWithTag("test_root_viewport")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val bounds = nodeInteraction.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected node left (${bounds.left}) >= root left (${rootBounds.left}) for $bounds",
+            bounds.left >= rootBounds.left - 2f
+        )
+        assertTrue(
+            "Expected node right (${bounds.right}) <= root right (${rootBounds.right}) for $bounds",
+            bounds.right <= rootBounds.right + 2f
+        )
+        assertTrue(
+            "Expected node top (${bounds.top}) >= root top (${rootBounds.top}) for $bounds",
+            bounds.top >= rootBounds.top - 2f
+        )
+        assertTrue(
+            "Expected node bottom (${bounds.bottom}) <= root bottom minus inset (${rootBounds.bottom - bottomInsetPx}) for $bounds",
+            bounds.bottom <= rootBounds.bottom - bottomInsetPx + 2f
+        )
+        assertTrue(
+            "Expected non-empty width (${bounds.width}) and height (${bounds.height})",
+            bounds.width > 0f && bounds.height > 0f
+        )
+    }
+
+    private fun dispatchSystemInsets(
+        hostView: View,
+        statusBarPx: Int,
+        navBarPx: Int,
+        imePx: Int = 0
+    ) {
+        composeRule.runOnUiThread {
+            val builder = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarPx, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navBarPx))
+            if (imePx > 0) {
+                builder.setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, imePx))
+                builder.setVisible(WindowInsetsCompat.Type.ime(), true)
+            }
+            ViewCompat.dispatchApplyWindowInsets(hostView.rootView, builder.build())
+        }
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun `6_ai_review_confirmation_dialog_fits_320dp_large_font_with_visible_bottom_buttons`() {
         val draft = AiExtractionDraft(
@@ -446,22 +503,167 @@ class ResponsiveLayoutRobolectricTest {
             sourceKind = AiInputKind.TEXT,
             productName = "Çok Uzun İsimli Akıllı Robot Süpürge Ultra Pro Max",
             brand = "Roborock",
-            warrantyMonths = 24
+            warrantyMonths = 24,
+            warrantyNotes = (1..12).joinToString("\n") { "Garanti şartı satırı #$it - uzun belge açıklaması" },
+            tempFilePath = "/tmp/fake-invoice.jpg",
+            warnings = listOf("Fatura tarihi doğrulanmalı", "Seri numarası okunamadı")
         )
+        var hostView: View? = null
+        var densityPx = 3f
+        var canceled = false
+        var confirmed = false
         setCompactLargeFontContent {
+            hostView = LocalView.current
+            densityPx = LocalDensity.current.density
             AiReviewConfirmationDialog(
                 draft = draft,
                 isBusy = false,
                 onDraftChange = {},
                 onSwitchCategory = {},
                 onRetakeSource = {},
-                onConfirmSave = {},
-                onCancel = {}
+                onConfirmSave = { confirmed = true },
+                onCancel = { canceled = true }
             )
         }
+        val statusBarPx = (24 * densityPx).roundToInt()
+        val navBarPx = (48 * densityPx).roundToInt()
+        dispatchSystemInsets(hostView!!, statusBarPx = statusBarPx, navBarPx = navBarPx)
+
         composeRule.onNodeWithText("Bilgilerini kontrol et").assertIsDisplayed()
-        composeRule.onNodeWithTag("cancel_ai_review_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("confirm_save_ai_draft_button").assertIsDisplayed()
+        val cancelButton = composeRule.onNodeWithTag("cancel_ai_review_button").assertIsDisplayed()
+        val confirmButton = composeRule.onNodeWithTag("confirm_save_ai_draft_button").assertIsDisplayed()
+        assertInsideViewportFullyAndAboveBottomInset(cancelButton, bottomInsetPx = navBarPx.toFloat())
+        assertInsideViewportFullyAndAboveBottomInset(confirmButton, bottomInsetPx = navBarPx.toFloat())
+
+        val scrollBounds = composeRule.onNodeWithTag("ai_review_scroll_content").fetchSemanticsNode().boundsInRoot
+        val bottomBarBounds = composeRule.onNodeWithTag("ai_review_bottom_bar").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Scrollable body bottom (${scrollBounds.bottom}) must stay above bottom bar top (${bottomBarBounds.top})",
+            scrollBounds.bottom <= bottomBarBounds.top + 1f
+        )
+
+        val cancelBoundsBefore = cancelButton.fetchSemanticsNode().boundsInRoot
+        val confirmBoundsBefore = confirmButton.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected minimum 48dp button height for cancel (${cancelBoundsBefore.height}) and confirm (${confirmBoundsBefore.height})",
+            cancelBoundsBefore.height >= 48f * densityPx - 2f &&
+                confirmBoundsBefore.height >= 48f * densityPx - 2f
+        )
+
+        // Scroll long form to the bottom switch and verify bottom buttons remain pinned and clickable
+        composeRule.onNodeWithTag("ai_save_attachment_switch").performScrollTo().assertIsDisplayed()
+        val cancelBoundsAfter = composeRule.onNodeWithTag("cancel_ai_review_button").fetchSemanticsNode().boundsInRoot
+        val confirmBoundsAfter = composeRule.onNodeWithTag("confirm_save_ai_draft_button").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Bottom buttons must stay pinned during scroll",
+            abs(cancelBoundsBefore.top - cancelBoundsAfter.top) < 2f &&
+                abs(confirmBoundsBefore.top - confirmBoundsAfter.top) < 2f
+        )
+        composeRule.onNodeWithTag("confirm_save_ai_draft_button").performClick()
+        assertTrue(confirmed)
+        composeRule.onNodeWithTag("cancel_ai_review_button").performClick()
+        assertTrue(canceled)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun `6b_ai_review_standard_phone_shows_side_by_side_buttons_above_navigation_bar`() {
+        val draft = AiExtractionDraft(
+            detectedCategory = AiRecordCategory.SUBSCRIPTION,
+            categoryConfidence = FieldConfidence.HIGH,
+            sourceKind = AiInputKind.PDF,
+            sourcePreviewUri = "content://docs/invoice.pdf",
+            subName = "Kurumsal Bulut Depolama ve Yedekleme Paketi",
+            provider = "CloudCo",
+            planName = "Pro 2 TB",
+            subAmount = 299.90,
+            subNotes = (1..15).joinToString("\n") { "Abonelik maddesi #$it - otomatik yenileme detayı" },
+            tempFilePath = "/tmp/sub.pdf",
+            warnings = listOf("Ödeme periyodunu kontrol edin")
+        )
+        var hostView: View? = null
+        var densityPx = 3f
+        composeRule.setContent {
+            hostView = LocalView.current
+            densityPx = LocalDensity.current.density
+            TamiraTheme {
+                Box(modifier = Modifier.fillMaxSize().testTag("test_root_viewport")) {
+                    AiReviewConfirmationDialog(
+                        draft = draft,
+                        isBusy = false,
+                        onDraftChange = {},
+                        onSwitchCategory = {},
+                        onRetakeSource = {},
+                        onConfirmSave = {},
+                        onCancel = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val navBarPx = (48 * densityPx).roundToInt()
+        val statusBarPx = (24 * densityPx).roundToInt()
+        dispatchSystemInsets(hostView!!, statusBarPx = statusBarPx, navBarPx = navBarPx)
+
+        val cancelNode = composeRule.onNodeWithTag("cancel_ai_review_button").assertIsDisplayed()
+        val confirmNode = composeRule.onNodeWithTag("confirm_save_ai_draft_button").assertIsDisplayed()
+        assertInsideViewportFullyAndAboveBottomInset(cancelNode, bottomInsetPx = navBarPx.toFloat())
+        assertInsideViewportFullyAndAboveBottomInset(confirmNode, bottomInsetPx = navBarPx.toFloat())
+
+        val cancelBounds = cancelNode.fetchSemanticsNode().boundsInRoot
+        val confirmBounds = confirmNode.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "On 390dp standard phone, buttons must be side-by-side (cancel.top=${cancelBounds.top}, confirm.top=${confirmBounds.top})",
+            abs(cancelBounds.top - confirmBounds.top) < 4f && cancelBounds.right < confirmBounds.left
+        )
+
+        composeRule.onNodeWithTag("ai_save_attachment_switch").performScrollTo().assertIsDisplayed()
+        assertInsideViewportFullyAndAboveBottomInset(
+            composeRule.onNodeWithTag("confirm_save_ai_draft_button"),
+            bottomInsetPx = navBarPx.toFloat()
+        )
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h780dp-xxhdpi")
+    fun `6c_ai_review_lifts_bottom_buttons_cleanly_above_ime_keyboard_without_clipping`() {
+        val draft = AiExtractionDraft(
+            detectedCategory = AiRecordCategory.EXPIRY,
+            categoryConfidence = FieldConfidence.HIGH,
+            sourceKind = AiInputKind.TEXT,
+            expiryName = "Multivitamin 60 Kapsül",
+            expiryBrand = "VitaCo",
+            expiryNotes = "Serin ve kuru yerde saklayınız."
+        )
+        var hostView: View? = null
+        var densityPx = 3f
+        composeRule.setContent {
+            hostView = LocalView.current
+            densityPx = LocalDensity.current.density
+            TamiraTheme {
+                Box(modifier = Modifier.fillMaxSize().testTag("test_root_viewport")) {
+                    AiReviewConfirmationDialog(
+                        draft = draft,
+                        isBusy = false,
+                        onDraftChange = {},
+                        onSwitchCategory = {},
+                        onRetakeSource = {},
+                        onConfirmSave = {},
+                        onCancel = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val navBarPx = (48 * densityPx).roundToInt()
+        val statusBarPx = (24 * densityPx).roundToInt()
+        val imePx = (260 * densityPx).roundToInt()
+        dispatchSystemInsets(hostView!!, statusBarPx = statusBarPx, navBarPx = navBarPx, imePx = imePx)
+
+        val cancelNode = composeRule.onNodeWithTag("cancel_ai_review_button").assertIsDisplayed()
+        val confirmNode = composeRule.onNodeWithTag("confirm_save_ai_draft_button").assertIsDisplayed()
+        assertInsideViewportFullyAndAboveBottomInset(cancelNode, bottomInsetPx = imePx.toFloat())
+        assertInsideViewportFullyAndAboveBottomInset(confirmNode, bottomInsetPx = imePx.toFloat())
     }
 
     @Test

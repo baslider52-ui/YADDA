@@ -15,17 +15,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,7 +67,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -77,6 +85,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -85,8 +95,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.core.util.DateUtils
 import com.example.data.ai.AiExtractionDraft
@@ -561,99 +569,65 @@ fun AiReviewConfirmationDialog(
     onSwitchCategory: (AiRecordCategory) -> Unit,
     onRetakeSource: () -> Unit,
     onConfirmSave: (AiExtractionDraft) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    snackbarHostState: SnackbarHostState? = null
 ) {
     val semanticColors = LocalTamiraColors.current
     var activeDateTarget by remember { mutableStateOf<String?>(null) }
 
-    Dialog(
-        onDismissRequest = { if (!isBusy) onCancel() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
-    ) {
-        BackHandler(enabled = !isBusy) {
-            onCancel()
-        }
+    BackHandler(enabled = !isBusy) {
+        onCancel()
+    }
 
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "Bilgilerini kontrol et",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { if (!isBusy) onCancel() }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "İptal")
-                        }
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        event.changes.forEach { if (!it.isConsumed) it.consume() }
                     }
-                )
-            },
-            bottomBar = {
-                Surface(tonalElevation = 3.dp) {
-                    AdaptivePair(
-                        minSideBySideWidth = 310.dp,
-                        maxFontScaleForSideBySide = 1.35f,
-                        horizontalSpacing = 10.dp,
-                        verticalSpacing = 8.dp,
-                        firstWeight = 1f,
-                        secondWeight = 1.35f,
-                        matchRowHeight = true,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        first = { mod ->
-                            OutlinedButton(
-                                onClick = onCancel,
-                                enabled = !isBusy,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                                modifier = mod
-                                    .heightIn(min = 50.dp)
-                                    .testTag("cancel_ai_review_button")
-                            ) {
-                                Text("Vazgeç", textAlign = TextAlign.Center)
-                            }
-                        },
-                        second = { mod ->
-                            Button(
-                                onClick = { onConfirmSave(draft) },
-                                enabled = !isBusy,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                                modifier = mod
-                                    .heightIn(min = 50.dp)
-                                    .testTag("confirm_save_ai_draft_button")
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                } else {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Onayla ve Kaydet", textAlign = TextAlign.Center)
-                                }
-                            }
-                        }
-                    )
                 }
             }
-        ) { innerPadding ->
-            Column(
+            .testTag("ai_review_screen_root")
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopAppBar(
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                title = {
+                    Text(
+                        text = "Bilgilerini kontrol et",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = { if (!isBusy) onCancel() },
+                        modifier = Modifier.testTag("close_ai_review_button")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "İptal")
+                    }
+                }
+            )
+
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("ai_review_scroll_content"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -808,6 +782,97 @@ fun AiReviewConfirmationDialog(
                             modifier = Modifier.testTag("ai_save_attachment_switch")
                         )
                     }
+                }
+
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                snackbarHostState?.let { hostState ->
+                    SnackbarHost(
+                        hostState = hostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_review_bottom_bar")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.navigationBars
+                                .union(WindowInsets.ime)
+                                .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        )
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AdaptivePair(
+                        minSideBySideWidth = 310.dp,
+                        maxFontScaleForSideBySide = 1.35f,
+                        horizontalSpacing = 10.dp,
+                        verticalSpacing = 10.dp,
+                        firstWeight = 1f,
+                        secondWeight = 1.35f,
+                        matchRowHeight = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                        first = { mod ->
+                            OutlinedButton(
+                                onClick = onCancel,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = mod
+                                    .heightIn(min = 50.dp)
+                                    .testTag("cancel_ai_review_button")
+                            ) {
+                                Text(
+                                    text = "Vazgeç",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        second = { mod ->
+                            Button(
+                                onClick = { onConfirmSave(draft) },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = mod
+                                    .heightIn(min = 50.dp)
+                                    .testTag("confirm_save_ai_draft_button")
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Onayla ve Kaydet",
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    )
                 }
             }
         }

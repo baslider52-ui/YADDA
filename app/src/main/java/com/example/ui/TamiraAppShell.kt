@@ -243,13 +243,18 @@ fun TamiraAppShell(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 600.dp
-        val isTightBottomBar = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 600.dp
+            val isTightBottomBar = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
 
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = {
+                    if (aiState !is AiExtractionUiState.ReviewDraft) {
+                        SnackbarHost(snackbarHostState)
+                    }
+                },
             bottomBar = {
                 if (showChromeNav && !useNavigationRail) {
                     NavigationBar(windowInsets = WindowInsets.navigationBars) {
@@ -620,7 +625,8 @@ fun TamiraAppShell(
                         }
                     }
                 },
-                onCancel = { viewModel.dismissAiReview() }
+                onCancel = { viewModel.dismissAiReview() },
+                snackbarHostState = snackbarHostState
             )
         }
         else -> Unit
@@ -662,5 +668,6 @@ fun TamiraAppShell(
             onCancelDownload = { release -> viewModel.cancelApkDownload(release) },
             onRetryCheck = { viewModel.checkForUpdatesIfDue(force = true) }
         )
+    }
     }
 }
