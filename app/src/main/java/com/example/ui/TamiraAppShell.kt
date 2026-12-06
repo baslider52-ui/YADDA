@@ -623,7 +623,8 @@ fun TamiraAppShell(
             onStartDownload = { release -> viewModel.startApkDownload(release) },
             onInstallApk = { file -> viewModel.installDownloadedApk(file) },
             onRemindLater = { tag -> viewModel.remindUpdateLater(tag) },
-            onDismiss = { viewModel.dismissUpdateDialog() }
+            onDismiss = { viewModel.dismissUpdateDialog() },
+            onCancelDownload = { release -> viewModel.cancelApkDownload(release) }
         )
     }
 }

@@ -552,7 +552,13 @@ fun ProfileScreen(
                     } else {
                         Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Güncellemeleri Kontrol Et", textAlign = TextAlign.Center)
+                        val label = when (updateState) {
+                            is UpdateUiState.Downloading -> "İndiriliyor (%${updateState.percent}) — Gör"
+                            is UpdateUiState.ReadyToInstall -> "Güncelleme Hazır — Kur"
+                            is UpdateUiState.Available -> "Yeni Güncelleme Mevcut — İndir"
+                            else -> "Güncellemeleri Kontrol Et"
+                        }
+                        Text(label, textAlign = TextAlign.Center)
                     }
                 }
 
@@ -723,7 +729,8 @@ fun UpdateAvailableDialog(
     onStartDownload: (com.example.data.remote.AppReleaseInfo) -> Unit,
     onInstallApk: (File) -> Unit,
     onRemindLater: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCancelDownload: (com.example.data.remote.AppReleaseInfo) -> Unit = {}
 ) {
     val release = when (updateState) {
         is UpdateUiState.Available -> updateState.release
@@ -733,9 +740,7 @@ fun UpdateAvailableDialog(
     }
 
     AlertDialog(
-        onDismissRequest = {
-            if (updateState !is UpdateUiState.Downloading) onDismiss()
-        },
+        onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
         title = { Text("Yeni Sürüm Mevcut: ${release.versionName}") },
         text = {
@@ -753,21 +758,48 @@ fun UpdateAvailableDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (release.apkSizeBytes > 0L) {
+                    Text(
+                        text = "Paket Boyutu: ${formatBytesTr(release.apkSizeBytes)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = JetBrainsMonoFamily,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
                     text = release.releaseNotes,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (updateState is UpdateUiState.Downloading) {
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { updateState.percent / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "İndiriliyor: %${updateState.percent}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFamily
-                    )
+                    if (updateState.downloadedBytes <= 0L) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = "Sunucuya bağlanılıyor...",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFamily
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { updateState.percent.coerceIn(0, 100) / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val totalText = if (updateState.totalBytes > 0L) {
+                            " / ${formatBytesTr(updateState.totalBytes)}"
+                        } else {
+                            ""
+                        }
+                        val speedText = if (updateState.bytesPerSecond > 0L) {
+                            " • ${formatBytesTr(updateState.bytesPerSecond)}/sn"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "%${updateState.percent} • ${formatBytesTr(updateState.downloadedBytes)}$totalText$speedText",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFamily
+                        )
+                    }
                 }
             }
         },
@@ -776,7 +808,9 @@ fun UpdateAvailableDialog(
                 is UpdateUiState.Available -> {
                     Button(
                         onClick = { onStartDownload(release) },
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("update_confirm_button")
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -785,17 +819,20 @@ fun UpdateAvailableDialog(
                 }
                 is UpdateUiState.Downloading -> {
                     Button(
-                        onClick = {},
-                        enabled = false,
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("update_background_button")
                     ) {
-                        Text("İndiriliyor...", textAlign = TextAlign.Center)
+                        Text("Arka Planda İndir", textAlign = TextAlign.Center)
                     }
                 }
                 is UpdateUiState.ReadyToInstall -> {
                     Button(
                         onClick = { onInstallApk(updateState.apkFile) },
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("update_install_button")
                     ) {
                         Text("Kurulumu Başlat", textAlign = TextAlign.Center)
                     }
@@ -804,14 +841,34 @@ fun UpdateAvailableDialog(
             }
         },
         dismissButton = {
-            if (updateState !is UpdateUiState.Downloading) {
+            if (updateState is UpdateUiState.Downloading) {
+                TextButton(
+                    onClick = { onCancelDownload(release) },
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("update_cancel_button")
+                ) {
+                    Text("İptal", textAlign = TextAlign.Center)
+                }
+            } else {
                 TextButton(
                     onClick = { onRemindLater(release.tagName) },
-                    modifier = Modifier.heightIn(min = 44.dp)
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("update_later_button")
                 ) {
                     Text("Daha Sonra Hatırlat", textAlign = TextAlign.Center)
                 }
             }
         }
     )
+}
+
+private fun formatBytesTr(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val locale = Locale.forLanguageTag("tr-TR")
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(locale, "%.0f KB", kb)
+    val mb = kb / 1024.0
+    return String.format(locale, "%.1f MB", mb)
 }

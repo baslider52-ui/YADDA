@@ -44,6 +44,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,7 +93,13 @@ sealed interface UpdateUiState {
     data object UpToDate : UpdateUiState
     data object NotConfigured : UpdateUiState
     data class Available(val release: AppReleaseInfo) : UpdateUiState
-    data class Downloading(val release: AppReleaseInfo, val percent: Int) : UpdateUiState
+    data class Downloading(
+        val release: AppReleaseInfo,
+        val percent: Int,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = release.apkSizeBytes,
+        val bytesPerSecond: Long = 0L
+    ) : UpdateUiState
     data class ReadyToInstall(val release: AppReleaseInfo, val apkFile: File) : UpdateUiState
     data class Error(val message: String) : UpdateUiState
 }
@@ -169,6 +176,8 @@ class TamiraViewModel(
 
     private val _pendingExpiryBarcodePrefill = MutableStateFlow<BarcodePrefillData?>(null)
     val pendingExpiryBarcodePrefill: StateFlow<BarcodePrefillData?> = _pendingExpiryBarcodePrefill.asStateFlow()
+
+    private var apkDownloadJob: Job? = null
 
     val githubRepo: String = preferencesStore.getFixedGithubRepo()
 
@@ -610,23 +619,57 @@ class TamiraViewModel(
             _feedbackMessages.tryEmit("Bu sürümde indirilebilir APK dosyası bulunamadı.")
             return
         }
-        viewModelScope.launch {
-            updateService.downloadApk(appContext, url).collect { state ->
-                when (state) {
-                    is ApkDownloadState.Downloading -> {
-                        _updateState.value = UpdateUiState.Downloading(release, state.progressPercent)
-                    }
-                    is ApkDownloadState.Completed -> {
-                        _updateState.value = UpdateUiState.ReadyToInstall(release, state.apkFile)
-                        installDownloadedApk(state.apkFile)
-                    }
-                    is ApkDownloadState.Failed -> {
-                        _updateState.value = UpdateUiState.Error(state.message)
-                        _feedbackMessages.tryEmit(state.message)
+        if (apkDownloadJob?.isActive == true) {
+            return
+        }
+        _updateState.value = UpdateUiState.Downloading(
+            release = release,
+            percent = 0,
+            downloadedBytes = 0L,
+            totalBytes = release.apkSizeBytes,
+            bytesPerSecond = 0L
+        )
+        apkDownloadJob = viewModelScope.launch {
+            try {
+                updateService.downloadApk(
+                    context = appContext,
+                    downloadUrl = url,
+                    versionTag = release.tagName,
+                    expectedSizeBytes = release.apkSizeBytes
+                ).collect { state ->
+                    when (state) {
+                        is ApkDownloadState.Downloading -> {
+                            _updateState.value = UpdateUiState.Downloading(
+                                release = release,
+                                percent = state.progressPercent,
+                                downloadedBytes = state.downloadedBytes,
+                                totalBytes = state.totalBytes.takeIf { it > 0L } ?: release.apkSizeBytes,
+                                bytesPerSecond = state.bytesPerSecond
+                            )
+                        }
+                        is ApkDownloadState.Completed -> {
+                            _updateState.value = UpdateUiState.ReadyToInstall(release, state.apkFile)
+                            installDownloadedApk(state.apkFile)
+                        }
+                        is ApkDownloadState.Failed -> {
+                            _updateState.value = UpdateUiState.Error(state.message)
+                            _feedbackMessages.tryEmit(state.message)
+                        }
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                apkDownloadJob = null
             }
         }
+    }
+
+    fun cancelApkDownload(release: AppReleaseInfo) {
+        apkDownloadJob?.cancel()
+        apkDownloadJob = null
+        updateService.clearPartialDownloads(appContext)
+        _updateState.value = UpdateUiState.Available(release)
     }
 
     fun installDownloadedApk(apkFile: File) {
